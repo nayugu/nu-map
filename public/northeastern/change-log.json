@@ -1,6 +1,90 @@
 {
   "runs": [
     {
+      "type": "nupath-auto-update",
+      "subject": "🤖 NUpath Auto-Update",
+      "timestamp": "2026-12-02T01:34:52.530Z",
+      "source": "Tableau CSV (direct)",
+      "triggeredBy": "nayugu",
+      "runId": "46784585259",
+      "stats": {
+        "scanned": 1412,
+        "changed": 2,
+        "cleared": 0,
+        "unchanged": 1285,
+        "notInMap": 6592,
+        "gained": 2,
+        "lost": 0,
+        "gainedOnly": 2,
+        "lostOnly": 0,
+        "mixed": 0
+      },
+      "discrepancies": [
+        {
+          "subject": "ARTG",
+          "number": "3450",
+          "oldNuPath": [],
+          "newNuPath": [
+            "EI"
+          ],
+          "added": [
+            "EI"
+          ],
+          "removed": []
+        },
+        {
+          "subject": "WMNS",
+          "number": "3200",
+          "oldNuPath": [],
+          "newNuPath": [
+            "DD"
+          ],
+          "added": [
+            "DD"
+          ],
+          "removed": []
+        }
+      ]
+    },
+    {
+      "type": "availability",
+      "subject": "📅 Term Availability",
+      "timestamp": "2026-12-02T01:26:19.389Z",
+      "terms": [
+        "202410",
+        "202430",
+        "202440",
+        "202460",
+        "202510",
+        "202530",
+        "202540",
+        "202560",
+        "202610",
+        "202630",
+        "202710",
+        "202730",
+        "202640",
+        "202660"
+      ],
+      "covered": 4997,
+      "total": 7879,
+      "detailTerms": [
+        "202410",
+        "202430",
+        "202440",
+        "202460",
+        "202510",
+        "202530",
+        "202540",
+        "202560",
+        "202610",
+        "202630",
+        "202640",
+        "202660"
+      ],
+      "detailCovered": 4713
+    },
+    {
       "type": "grad-majors",
       "subject": "🎓 Graduate Program Requirements",
       "timestamp": "2026-11-01T19:27:21.354Z",
