@@ -274,10 +274,16 @@ export function AuditReadView({ result, onClose }) {
               display: "flex", gap: 12, alignItems: "baseline", borderRadius: 4,
               padding: "3px 6px", paddingInlineStart: r.indent ? 18 : 6, ...TONE[r.tone],
             }}>
-              {/* The full account, so a long line wraps rather than being cut;
-                  the hanging indent keeps a continuation visibly part of its
-                  own row instead of looking like the next line of the PDF. */}
-              <span style={{ flex: 1, minWidth: 0, wordBreak: "break-word", paddingInlineStart: "2ch", textIndent: "-2ch", fontStyle: r.text == null ? "italic" : undefined }}>
+              {/* Every row is ONE line, cut with "…" and whole on hover.
+                  Wrapped, a phone showed each course (and each unread line)
+                  as two or three lines and the list stopped scanning as a
+                  list. A course's code always shows whole, since it leads the
+                  line; an unread line's full text is also what Copy list
+                  copies, so nothing becomes unreachable. */}
+              <span title={r.code ? `${r.code} ${r.title ?? ""}`.trim() : (r.text ?? undefined)} style={{
+                flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+                fontStyle: !r.code && r.text == null ? "italic" : undefined,
+              }}>
                 {r.code ? (
                   // The code and the title AS PRINTED: evidence of what was
                   // read, so an abbreviated or wrong title stays visible.
@@ -297,7 +303,10 @@ export function AuditReadView({ result, onClose }) {
               </span>
               {r.text != null && r.note && (
                 <span style={{
-                  flexShrink: 0, width: "18ch", fontSize: 11, textAlign: "end",
+                  // Sized to its own text, in the UI font (narrower than mono),
+                  // so the title gets the room a fixed 18ch column used to take.
+                  flexShrink: 0, fontSize: 11, textAlign: "end", whiteSpace: "nowrap",
+                  fontFamily: "'Inter', system-ui, sans-serif",
                   // The reason a course was skipped stays legible beside its struck line.
                   color: r.tone === "left" ? "var(--warn-text, #b45309)" : skipped(r) ? "var(--text-3)" : "var(--text-4)",
                   fontWeight: r.tone === "left" ? 600 : 400,

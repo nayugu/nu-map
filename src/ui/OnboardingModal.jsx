@@ -34,7 +34,7 @@ export default function OnboardingModal() {
     studentType: savedStudentType,
     major: savedMajor, major2: savedMajor2, minor1: savedMinor1, minor2: savedMinor2,
     showCohortSetup, finishOnboarding,
-    SEMESTERS, courseMap,
+    SEMESTERS, courseMap, isPhone,
   } = usePlanner();
   const institution       = usePort(IInstitution);
   const majorRequirements = usePort(IMajorRequirements);
@@ -205,13 +205,21 @@ export default function OnboardingModal() {
   const advance = () => { if (!cohortValid) return; if (step < STEPS - 1) setStep(step + 1); else finish(); };
 
   // ── shared styling (matches the feature tour) ─────────────────
-  const titleText = { fontSize: 25, fontWeight: 800, color: "var(--text-1)", marginBottom: 8 };
+  const titleText = { fontSize: "clamp(22px, 6.4vw, 25px)", fontWeight: 800, color: "var(--text-1)", marginBottom: 8 };
   const subText   = {
-    fontSize: 17, color: "var(--text-3)", lineHeight: "calc(1.55 * var(--lh-scale, 1))",
+    fontSize: "clamp(15px, 4.4vw, 17px)", color: "var(--text-3)", lineHeight: "calc(1.55 * var(--lh-scale, 1))",
     fontFamily: "'InterTight', 'Inter', system-ui, sans-serif", letterSpacing: "0.01em",
   };
   const sectionLabel = { fontSize: 13, fontWeight: 700, color: "var(--text-4)", letterSpacing: "0.04em", marginBottom: 8 };
-  const btnBase      = { flex: 1, fontSize: 14, padding: "9px 0", borderRadius: 6, cursor: "pointer" };
+  // One line always: the season buttons and the year stepper never wrap. On
+  // a phone both step down a size, which is what makes three seasons fit
+  // beside the stepper: at 360px "Summer" was cut off at 14px beside a 15px
+  // stepper, and has ~10px to spare at 13px beside a 13px one.
+  const termFont     = isPhone ? 13 : 14;
+  const stepperSize  = isPhone ? 13 : 15;
+  const btnBase      = { flex: 1, minWidth: 0, fontSize: termFont, padding: "9px 2px", borderRadius: 6, cursor: "pointer", whiteSpace: "nowrap" };
+  const termRow   = { display: "flex", alignItems: "center", gap: 6 };
+  const termGroup = () => ({ display: "flex", gap: 6, flex: 1, minWidth: 0 });
   const semBtn = (s, sel, blocked) => ({
     ...btnBase,
     cursor: blocked ? "not-allowed" : "pointer",
@@ -227,7 +235,15 @@ export default function OnboardingModal() {
       style={{
         position: "fixed", inset: 0, zIndex: 200,
         background: "rgba(0,0,0,0.65)",
-        display: "flex", alignItems: "center", justifyContent: "center", padding: 18,
+        // SCROLLS, and centres with the dialog's own `margin: auto` rather
+        // than `alignItems: center`. Centring a box taller than the screen
+        // pushes its top above the viewport where no scroll can reach it:
+        // measured on a 360x560 phone after an import, the step dots and
+        // title sat 90px off-screen. The padding is a real margin on every
+        // edge, and clears the notch and home bar where the browser reports
+        // them.
+        display: "flex", overflowY: "auto", overscrollBehavior: "contain",
+        padding: "max(16px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom))",
       }}
     >
       <div
@@ -239,8 +255,11 @@ export default function OnboardingModal() {
         onClick={e => e.stopPropagation()}
         style={{
           background: "var(--bg-surface)", border: "1px solid var(--border-2)",
-          borderRadius: 16, maxWidth: 520, width: "100%",
-          padding: "28px 28px 22px", boxShadow: "var(--shadow-modal)",
+          borderRadius: 16, maxWidth: 520, width: "100%", margin: "auto",
+          // 28px on a desktop, ~20px on a phone, where every pixel of width
+          // goes to the term buttons.
+          padding: "clamp(20px, 5.5vw, 28px) clamp(18px, 5.5vw, 28px) clamp(18px, 4.5vw, 22px)",
+          boxShadow: "var(--shadow-modal)",
           color: "var(--text-2)", fontFamily: "'Inter', system-ui, sans-serif",
           outline: "none",
         }}
@@ -270,16 +289,17 @@ export default function OnboardingModal() {
               {auditPlan ? (
                 <AuditImportSummary result={auditPlan} size={14} onRemove={() => setAuditRecord(null)} />
               ) : (
-                <div style={{
-                  display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 9,
-                  border: "1px solid var(--border-2)", background: "var(--bg-surface-2)",
-                }}>
-                  <span style={{ flex: 1, fontSize: 14, color: "var(--text-3)", lineHeight: 1.45 }}>
+                // A plain line, not a box: an optional shortcut for the
+                // students who have the PDF, which must not compete with the
+                // dates every student sets. (It stays: it is the one thing
+                // here that saves entering thirty courses by hand.)
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 14, color: "var(--text-4)", lineHeight: 1.4 }}>
                     {t("auditImport.pickHelp")}
                   </span>
                   <button onClick={() => auditFileRef.current?.click()} style={{
-                    flexShrink: 0, fontSize: 14, fontWeight: 600, padding: "7px 12px", borderRadius: 7, cursor: "pointer",
-                    background: "var(--link-bg)", border: "1px solid var(--link-1)", color: "var(--link-1)",
+                    flexShrink: 0, fontSize: 14, fontWeight: 600, padding: "6px 11px", borderRadius: 7, cursor: "pointer",
+                    background: "var(--link-bg)", border: "1px solid var(--link-1)", color: "var(--link-1)", whiteSpace: "nowrap",
                   }}>{t("auditImport.pick")}</button>
                 </div>
               )}
@@ -305,17 +325,19 @@ export default function OnboardingModal() {
 
             <div style={{ marginBottom: 16 }}>
               <div style={sectionLabel}>{t("header.cohort.entry").toUpperCase()}</div>
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                {cohortChoices.entry.map(s => {
-                  const blocked = semOrd(s, entYear) >= gradOrd;
-                  return (
-                    <button key={s} onClick={() => { if (!blocked) setEntSem(s); }} style={semBtn(s, entSem === s, blocked)}>
-                      {t(cohortTermKey(s))}
-                    </button>
-                  );
-                })}
+              <div style={termRow}>
+                <div style={termGroup()}>
+                  {cohortChoices.entry.map(s => {
+                    const blocked = semOrd(s, entYear) >= gradOrd;
+                    return (
+                      <button key={s} onClick={() => { if (!blocked) setEntSem(s); }} style={semBtn(s, entSem === s, blocked)}>
+                        {t(cohortTermKey(s))}
+                      </button>
+                    );
+                  })}
+                </div>
                 <YearStepper
-                  year={entYear} min={2010} max={maxEntYear} size={15}
+                  year={entYear} min={2010} max={maxEntYear} size={stepperSize}
                   canInc={semOrd(entSem, entYear + 1) < gradOrd && entYear < maxEntYear}
                   onDec={() => { if (entYear > 2010) setEntYear(entYear - 1); }}
                   onInc={() => { if (semOrd(entSem, entYear + 1) < gradOrd && entYear < maxEntYear) setEntYear(entYear + 1); }}
@@ -325,17 +347,19 @@ export default function OnboardingModal() {
 
             <div style={{ marginBottom: 16 }}>
               <div style={sectionLabel}>{t("header.cohort.graduation").toUpperCase()}</div>
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                {cohortChoices.graduation.map(s => {
-                  const blocked = semOrd(s, gradYear) <= entOrd;
-                  return (
-                    <button key={s} onClick={() => { if (!blocked) setGradSem(s); }} style={semBtn(s, gradSem === s, blocked)}>
-                      {t(cohortTermKey(s))}
-                    </button>
-                  );
-                })}
+              <div style={termRow}>
+                <div style={termGroup()}>
+                  {cohortChoices.graduation.map(s => {
+                    const blocked = semOrd(s, gradYear) <= entOrd;
+                    return (
+                      <button key={s} onClick={() => { if (!blocked) setGradSem(s); }} style={semBtn(s, gradSem === s, blocked)}>
+                        {t(cohortTermKey(s))}
+                      </button>
+                    );
+                  })}
+                </div>
                 <YearStepper
-                  year={gradYear} min={2010} max={MAX_GRAD_YEAR} size={15}
+                  year={gradYear} min={2010} max={MAX_GRAD_YEAR} size={stepperSize}
                   canDec={semOrd(gradSem, gradYear - 1) > entOrd}
                   onDec={() => { if (semOrd(gradSem, gradYear - 1) > entOrd && gradYear > 2010) setGradYear(gradYear - 1); }}
                   onInc={() => { if (gradYear < MAX_GRAD_YEAR) setGradYear(gradYear + 1); }}
@@ -475,21 +499,24 @@ export default function OnboardingModal() {
         )}
 
         {/* ── Footer nav ── */}
-        <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 22 }}>
+        {/* Side padding shrinks with the screen: at 26px a 360px phone could
+            not fit Skip, Back and Next, and Next hung past the dialog's edge. */}
+        <div style={{ display: "flex", alignItems: "center", gap: "clamp(6px, 2.4vw, 10px)", marginTop: 22 }}>
           <button onClick={skip} style={{
             background: "transparent", border: "1px solid var(--border-2)",
-            color: "var(--text-3)", fontSize: 16, fontWeight: 500,
-            padding: "11px 26px", borderRadius: 9, cursor: "pointer",
+            color: "var(--text-3)", fontSize: 16, fontWeight: 500, whiteSpace: "nowrap",
+            padding: "11px clamp(14px, 5vw, 26px)", borderRadius: 9, cursor: "pointer",
           }}>{t("onboard.skip")}</button>
           <div style={{ flex: 1 }} />
           {step > 0 && (
             <button onClick={() => setStep(step - 1)} style={{
-              fontSize: 16, fontWeight: 600, padding: "11px 24px", borderRadius: 9, cursor: "pointer",
-              background: "transparent", border: "1px solid var(--border-2)", color: "var(--text-3)",
+              fontSize: 16, fontWeight: 600, padding: "11px clamp(14px, 5vw, 24px)", borderRadius: 9, cursor: "pointer",
+              background: "transparent", border: "1px solid var(--border-2)", color: "var(--text-3)", whiteSpace: "nowrap",
             }}>{t("onboard.back")}</button>
           )}
           <button onClick={advance} disabled={!cohortValid} style={{
-            fontSize: 16, fontWeight: 700, padding: "11px 26px", borderRadius: 9,
+            whiteSpace: "nowrap",
+            fontSize: 16, fontWeight: 700, padding: "11px clamp(16px, 5vw, 26px)", borderRadius: 9,
             cursor: cohortValid ? "pointer" : "not-allowed",
             background: cohortValid ? "var(--link-bg)" : "var(--bg-surface-2)",
             border: `1px solid ${cohortValid ? "var(--link-1)" : "var(--border-2)"}`,
