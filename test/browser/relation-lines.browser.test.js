@@ -119,6 +119,39 @@ describe("browser · relation lines", { skip: up ? false : `no dev server at ${A
     assert.equal(self.length, 0, `a zero-length line is still drawn: ${JSON.stringify(self)}`);
   });
 
+  test("selecting the course does not bring the self-line back", async () => {
+    // The selection block has its OWN substitution loop, separate from the
+    // always-on one, and it drew the same CS 3100 → CS 3100 line.
+    const { ctx, page, errors } = await open({
+      placements: { CS2100: "spr2026", CS3100: "fall2026", CS3700: "spr2027" },
+      substitutions: [{ from: "CS3100", to: "CS2510" }],
+    });
+    await page.locator('[draggable="true"]', { hasText: "CS 3100" }).first().click();
+    await page.waitForTimeout(700);
+    const lines = await linesOnScreen(page);
+    await ctx.close();
+    assert.deepEqual(errors, []);
+    assert.equal(lines.filter(l => Math.hypot(l.to.x - l.from.x, l.to.y - l.from.y) < 1).length, 0,
+      "a zero-length line is drawn while CS 3100 is selected");
+    // …and the substitution's REAL link survives: CS 3700 needs CS 2510 and
+    // not CS 3100, so this green dashed line exists only through it.
+    assert.ok(lines.some(l => /end-substitution-prereq\)/.test(l.marker)),
+      `the substituted line to CS 3700 is gone: ${lines.map(l => l.marker).join(", ")}`);
+  });
+
+  test("a course the catalog lists as its own prerequisite draws no self-line, nor does its retake", async () => {
+    // SPNS 1101's catalog prerequisite is SPNS 1101. A failed take plus a
+    // retake used to draw a wrong-order line from the card to itself.
+    const { ctx, page, errors } = await open({
+      placements: { SPNS1101: "fall2025", "SPNS1101#2": "spr2026", SPNS1102: "fall2026" },
+    });
+    const lines = await linesOnScreen(page);
+    await ctx.close();
+    assert.deepEqual(errors, []);
+    assert.equal(lines.filter(l => Math.hypot(l.to.x - l.from.x, l.to.y - l.from.y) < 1).length, 0,
+      `a zero-length line is still drawn: ${JSON.stringify(lines)}`);
+  });
+
   test("a genuine wrong-order prerequisite still draws, card to card", async () => {
     const { ctx, page, errors } = await open({ placements: WRONG_ORDER });
     const lines = await linesOnScreen(page);
