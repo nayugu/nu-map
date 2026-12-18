@@ -85,15 +85,16 @@ test("CO-OPS are not placed: no block, no card, nothing invented", () => {
   assert.equal(r.data.placements.CS3000, "fall2028");
 });
 
-test("REPEATS: a planned retake is a second take, never an overwrite of the first", () => {
-  const r = build(plan([
-    "Completed Courses:", "CS 3100 (0.0 Hours) Program Design",
-    "------", "Fall 2027 (4.0 Hours)", "CS 3100 (4.0 Hours) Program Design",
-    "Spring 2028 (4.0 Hours)", "CS 3100 (4.0 Hours) Program Design",
-  ]));
-  assert.equal(r.data.placements.CS3100, "incoming");
-  assert.equal(r.data.placements["CS3100#2"], "fall2027");
-  assert.equal(r.data.placements["CS3100#3"], "spr2028");
+test("REPEATS: a real retake (after a fail) is a second take, never an overwrite of the first", () => {
+  // Only a record that did not earn the course makes a planned copy a retake;
+  // a passed one is a leftover plan entry (see "planned again after it is completed").
+  const r = build(["Printed: 03/02/2027", "Catalog Year: Fall 2025",
+    "FL25\tCS 3000\t4.00\tF", "Algorithms",
+    "FL27\tCS 3000\t4.00\tPL", "Algorithms",
+    "SP28\tCS 3000\t4.00\tPL", "Algorithms"]);
+  assert.deepEqual([r.data.placements.CS3000, r.data.grades.CS3000], ["fall2025", "F"]);
+  assert.equal(r.data.placements["CS3000#2"], "fall2027");
+  assert.equal(r.data.placements["CS3000#3"], "spr2028");
 });
 
 test("REPEATS: the same course printed twice in ONE term is one course", () => {
@@ -101,7 +102,7 @@ test("REPEATS: the same course printed twice in ONE term is one course", () => {
   assert.deepEqual(Object.keys(r.data.placements), ["CS3000"]);
 });
 
-test("AUDIT PAGE: terms and grades from the page; transfer → Incoming with T; planned retake kept", () => {
+test("AUDIT PAGE: terms and grades from the page; transfer → Incoming with T; a passed course is not planned again", () => {
   const r = build([
     "Printed: 12/18/2026 10:00",
     "Catalog Year: Fall 2025",
@@ -117,7 +118,9 @@ test("AUDIT PAGE: terms and grades from the page; transfer → Incoming with T; 
   assert.deepEqual([p.MATH1341, g.MATH1341], ["incoming", "T"]);
   assert.deepEqual([p.CS2800, g.CS2800], ["fall2026", undefined], "registered: placed, no grade");
   assert.deepEqual([p.CS3100, g.CS3100], ["spr2026", "B"]);
-  assert.equal(p["CS3100#2"], "fall2028");
+  // Passed, then planned again (the audit's own RP): a leftover plan entry.
+  assert.equal(p["CS3100#2"], undefined);
+  assert.deepEqual(r.report.alreadyCompleted, ["CS 3100"]);
   assert.equal(p.CS5180, "sumB2028");
   assert.deepEqual(r.report.entry, { sem: "fall", year: 2025 });
 });
@@ -167,6 +170,38 @@ test("GRADUATION: the last occupied term; a Summer A finish ends the plan in the
     build(plan(["Summer Session A 2029 (4.0 Hours)", "CS 3000 (4.0 Hours) A"])).data.gradYear], ["sumB", 2029]);
   const r = build(SAMPLE_PLAN_LINES);
   assert.deepEqual([r.data.gradSem, r.data.gradYear], ["fall", 2027]);
+});
+
+test("REPEATS: a course planned again after it is completed comes in ONCE, and the planned copy is named", () => {
+  // The plan export's shape: the record lists it at 0.0 hours (the audit zeroes
+  // the earlier credit for a planned repeat) and a later term plans it again.
+  const r = build(plan(["Completed Courses:", "MATH2331 (0.0 Hours) Linear Algebra", "CS  1800 (4.0 Hours) Discrete",
+    "-----------", "Fall 2027 (8.0 Hours)", "MATH2331 (4.0 Hours) Linear Algebra", "CS  3000 (4.0 Hours) Algorithms"]));
+  assert.equal(r.data.placements.MATH2331, "incoming", "the completed copy stays");
+  assert.equal(r.data.placements["MATH2331#2"], undefined, "the planned copy is not a second take");
+  assert.equal(r.data.shOverrides.MATH2331, undefined, "0.0 is the audit's repeat accounting, not the course's credit");
+  assert.equal(r.data.placements.CS3000, "fall2027");
+  assert.deepEqual(r.report.alreadyCompleted, ["MATH 2331"]);
+  const fates = r.report.lines.filter(l => l.kind === "course").map(l => l.to);
+  assert.deepEqual(fates.filter(f => f === "completed").length, 1);
+
+  // Where grades ARE known, a course the record did not earn is a real retake.
+  for (const g of ["F", "W", "U"]) {
+    const failed = build(["Printed: 03/02/2027", "Catalog Year: Fall 2025",
+      `FL25\tCS 1800\t4.00\t${g}`, "x", "FL27\tCS 1800\t4.00\tPL", "y"]);
+    assert.equal(failed.data.placements["CS1800#2"], "fall2027", `after ${g}, the retake is placed`);
+    assert.deepEqual(failed.report.alreadyCompleted, []);
+  }
+  const passed = build(["Printed: 03/02/2027", "Catalog Year: Fall 2025",
+    "FL25\tCS 1800\t4.00\tA-", "x", "FL27\tCS 1800\t4.00\tPL", "y"]);
+  assert.deepEqual(Object.keys(passed.data.placements).filter(k => k.startsWith("CS1800")), ["CS1800"]);
+  assert.deepEqual(passed.report.alreadyCompleted, ["CS 1800"]);
+
+  // Unchanged: the record and the plan naming the SAME begun term is one take,
+  // printed twice, not a repeat (the sample's CS 3100).
+  const sample = build(SAMPLE_PLAN_LINES);
+  assert.equal(sample.data.placements.CS3100, "fall2026");
+  assert.deepEqual(sample.report.alreadyCompleted, []);
 });
 
 test("GRADUATION: everything in the entry term is no graduation at all, so the plan takes the default length", () => {

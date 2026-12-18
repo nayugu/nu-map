@@ -39,7 +39,7 @@ const GRAD_YEARS = 2;
  * @param {{sem: string, year: number}} [ctx.entry]  the student's cohort, when they have set it
  * @param {{sem: string, year: number}} [ctx.grad]
  * @returns {{data: object, name: string|null, studentType: string,
- *            report: {courses: number, unknownCodes: string[], unread: string[],
+ *            report: {courses: number, unknownCodes: string[], alreadyCompleted: string[], unread: string[],
  *                     entry: {sem: string, year: number}, grad: {sem: string, year: number},
  *                     programs: object[]}}}
  */
@@ -152,8 +152,9 @@ export function buildPlanFromAudit(record, {
   const takesOf = new Map();
   const placedIn = new Set(); // `${id}|${semId}`
   const used = [];
+  const targetOf = (season, year) => season && ord(season, year) >= entryOrd ? semIdOf(season, year) : INCOMING;
   const place = (id, season, year) => {
-    const semId = season && ord(season, year) >= entryOrd ? semIdOf(season, year) : INCOMING;
+    const semId = targetOf(season, year);
     if (placedIn.has(`${id}|${semId}`) && semId !== INCOMING) return null; // the same course, printed twice
     const n = (takesOf.get(id) ?? 0) + 1;
     takesOf.set(id, n);
@@ -188,11 +189,31 @@ export function buildPlanFromAudit(record, {
     }
     planned.push({ code: t.code, season: t.season, year: t.year, line: t.line });
   }
+  // A course planned AGAIN after it is on the record is, almost always, a plan
+  // entry the student never cleaned up: a passed course still sitting in a
+  // later term, which the audit itself marks as a repeat (RP) and zeroes the
+  // earlier credit for (>X). So the record wins,
+  // and the planned copy is left out and NAMED (`alreadyCompleted`), because
+  // the plan export prints no grades and a fail looks identical: a student
+  // genuinely retaking one adds it back. Where grades ARE known, a record that
+  // did not earn the course (F, U, W) leaves the retake in.
+  const NOT_EARNED = new Set(["F", "U", "W"]);
+  const earned = new Set(recordTakes
+    .filter(t => !NOT_EARNED.has(String(t.grade ?? "").toUpperCase()))
+    .map(t => t.id));
+  const alreadyCompleted = [];
   for (const p of planned) {
     const id = resolve(p.code);
     if (!id) { skip(p.line, "unknown"); continue; }
     if (isWork(id)) { skip(p.line, "coop"); continue; }
-    skip(p.line, place(id, placeable(p.season), p.year) ?? "duplicate");
+    const season = placeable(p.season);
+    if (earned.has(id) && !placedIn.has(`${id}|${targetOf(season, p.year)}`)) {
+      skip(p.line, "completed");
+      const key = codeKey(p.code);
+      if (!alreadyCompleted.includes(key)) alreadyCompleted.push(key);
+      continue;
+    }
+    skip(p.line, place(id, season, p.year) ?? "duplicate");
   }
 
   // ── 4. Programs: whatever the audit names ─────────────────────────────
@@ -256,7 +277,7 @@ export function buildPlanFromAudit(record, {
   // course line says where it went; read AFTER the window above, so a course
   // it moved to Incoming Credit says so. "missing" would be a course line the
   // mapper never decided on — a bug, and a test holds it at zero.
-  const REASONS = new Set(["unknown", "coop", "duplicate"]);
+  const REASONS = new Set(["unknown", "coop", "duplicate", "completed"]);
   const lines = (record.lines ?? []).map(l => {
     if (l.kind !== "course") return l;
     const o = outcome.get(l.line);
@@ -276,6 +297,8 @@ export function buildPlanFromAudit(record, {
       courses: Object.keys(placements).length,
       lines,
       unknownCodes,
+      // Planned again after it was completed, so not added twice (see step 3).
+      alreadyCompleted,
       // Lines that look like a course (a code and its hours) but did not parse:
       // a code that could not be read is still a code the student should see.
       unread: (record.unread ?? []).map(u => u.text),

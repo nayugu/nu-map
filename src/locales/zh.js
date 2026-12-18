@@ -721,6 +721,8 @@ export const strings = {
   "auditImport.to.unread":        "\u65e0\u6cd5\u8bfb\u53d6",
   "auditImport.to.coop":          "Co-op\uff0c\u672a\u6dfb\u52a0",
   "auditImport.to.duplicate":     "\u5df2\u8ba1\u5165",
+  "auditImport.to.completed":     "\u5df2\u4fee\u8fc7",
+  "auditImport.alreadyDone":      "\u5df2\u4fee\u8fc7\uff0c\u56e0\u6b64\u672a\u91cd\u590d\u6dfb\u52a0\uff1a{codes}\u3002\u5982\u679c\u8981\u91cd\u4fee\uff0c\u8bf7\u624b\u52a8\u6dfb\u52a0\u3002",
   "auditImport.to.skipped":       "\u6ca1\u6709\u8bfe\u7a0b\u4ee3\u7801",
   "auditImport.remove":           "\u79fb\u9664",
   "auditImport.pick":             "\u5bfc\u5165 PDF",

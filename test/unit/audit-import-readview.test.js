@@ -66,6 +66,16 @@ test("what did NOT reach the plan: unknown codes highlighted; co-ops and repeats
   assert.equal(tone("COOP3945"), "dim");
 });
 
+test("a course planned again after it was completed is dimmed as Already completed, not highlighted", () => {
+  const r = build(plan(["Completed Courses:", "MATH2331 (0.0 Hours) Linear Algebra",
+    "-----------", "Fall  2027 (4.0 Hours)", "MATH2331 (4.0 Hours) Linear Algebra"]));
+  assert.deepEqual(courseLines(r).map(l => l.to), ["incoming", "completed"]);
+  const { rows, left } = readViewRows(r.report.lines);
+  assert.equal(left, 0, "a decision we made is not something that went wrong");
+  const later = rows.filter(x => x.code === "MATH 2331")[1];
+  assert.deepEqual([later.tone, later.note], ["dim", { key: "auditImport.to.completed" }]);
+});
+
 test("an unreadable course line is highlighted, and counted in the view's own tally", () => {
   const r = build(plan(["Fall  2027 (4.0 Hours)", "CS  3000 (4.0 Hours) Algorithms", "CS 4100 Artificial Intelligence"]));
   const { rows, left } = readViewRows(r.report.lines);

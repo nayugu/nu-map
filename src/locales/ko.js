@@ -868,6 +868,8 @@ export const strings = {
   "auditImport.to.unread":        "읽지 못함",
   "auditImport.to.coop":          "Co-op, 추가 안 함",
   "auditImport.to.duplicate":     "이미 반영됨",
+  "auditImport.to.completed":     "이미 이수함",
+  "auditImport.alreadyDone":      "이미 이수해서 다시 추가하지 않았습니다: {codes}. 재수강한다면 직접 추가하세요.",
   "auditImport.to.skipped":       "과목 코드 없음",
   "auditImport.remove":           "제거",
   "auditImport.pick":             "PDF 가져오기",

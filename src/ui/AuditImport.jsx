@@ -95,7 +95,7 @@ export function AuditImportSummary({ result, showPrograms = false, onRemove = nu
   const [viewing, setViewing] = useState(false);
   const [copied, setCopied] = useState(false);
   if (!result) return null;
-  const { courses, unknownCodes, unread, programs } = result.report;
+  const { courses, unknownCodes, alreadyCompleted, unread, programs } = result.report;
   const missing = [...unknownCodes, ...unread];
   const matched = programs.filter(p => p.match).map(p => p.match.name);
   const copy = () => {
@@ -139,6 +139,14 @@ export function AuditImportSummary({ result, showPrograms = false, onRemove = nu
           </div>
         </div>
       )}
+      {/* Planned again after they were completed. Not a problem, a decision we
+          made for the student, so it is stated plainly rather than in amber;
+          but stated, because a real retake looks the same in the PDF. */}
+      {alreadyCompleted?.length > 0 && (
+        <div style={{ marginTop: 5, color: "var(--text-3)" }}>
+          {t("auditImport.alreadyDone", { codes: alreadyCompleted.join(", ") })}
+        </div>
+      )}
       <div style={{ marginTop: 5 }}>
         <button onClick={() => setViewing(true)} style={linkBtn(size)}>{t("auditImport.showRead")}</button>
       </div>
@@ -146,6 +154,9 @@ export function AuditImportSummary({ result, showPrograms = false, onRemove = nu
     </div>
   );
 }
+
+// A course line deliberately left out of the plan (not a failure to read it).
+const skipped = (r) => r.tone === "dim" && !!r.code;
 
 const TONE = {
   ok:      { color: "var(--text-1)" },
@@ -221,11 +232,16 @@ export function AuditReadView({ result, onClose }) {
                 {r.code ? (
                   // The code and the title AS PRINTED: evidence of what was
                   // read, so an abbreviated or wrong title stays visible.
-                  <>
+                  // A course deliberately NOT added (co-op, already completed,
+                  // printed twice) is struck through and loses its weight: a
+                  // difference of SHAPE, which reads without a legend and
+                  // without colour, where grey-on-grey was too faint to see.
+                  // Amber stays reserved for what went wrong.
+                  <span style={skipped(r) ? { textDecoration: "line-through", opacity: 0.75 } : undefined}>
                     {/* Monospace, so codes line up in a column whatever their width. */}
-                    <span style={{ fontWeight: 600, display: "inline-block", minWidth: "10ch", marginInlineEnd: 8 }}>{r.code}</span>
+                    <span style={{ fontWeight: skipped(r) ? 400 : 600, display: "inline-block", minWidth: "10ch", marginInlineEnd: 8 }}>{r.code}</span>
                     <span style={{ color: r.tone === "dim" ? undefined : "var(--text-2)" }}>{r.title}</span>
-                  </>
+                  </span>
                 ) : r.raw ? (
                   <span>{r.text}</span>
                 ) : (r.text ?? noteText(r.note))}
@@ -233,7 +249,8 @@ export function AuditReadView({ result, onClose }) {
               {r.text != null && r.note && (
                 <span style={{
                   flexShrink: 0, width: "18ch", fontSize: 11, textAlign: "end",
-                  color: r.tone === "left" ? "var(--warn-text, #b45309)" : "var(--text-4)",
+                  // The reason a course was skipped stays legible beside its struck line.
+                  color: r.tone === "left" ? "var(--warn-text, #b45309)" : skipped(r) ? "var(--text-3)" : "var(--text-4)",
                   fontWeight: r.tone === "left" ? 600 : 400,
                 }}>{noteText(r.note)}</span>
               )}

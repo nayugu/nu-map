@@ -868,6 +868,8 @@ export const strings = {
   "auditImport.to.unread":        "No se pudo leer",
   "auditImport.to.coop":          "Co-op, no añadido",
   "auditImport.to.duplicate":     "Ya contado",
+  "auditImport.to.completed":     "Ya completado",
+  "auditImport.alreadyDone":      "Ya completados, así que no se añadieron otra vez: {codes}. ¿Repites alguno? Añádelo a mano.",
   "auditImport.to.skipped":       "Sin código de curso",
   "auditImport.remove":           "Quitar",
   "auditImport.pick":             "Importar PDF",

@@ -81,6 +81,7 @@ function courseRow(l) {
     case "incoming":  return { ...base, tone: "ok", note: { key: "claude.sem.incoming" } };
     case "coop":      return { ...base, tone: "dim", note: { key: "auditImport.to.coop" } };
     case "duplicate": return { ...base, tone: "dim", note: { key: "auditImport.to.duplicate" } };
+    case "completed": return { ...base, tone: "dim", note: { key: "auditImport.to.completed" } };
     case "unknown":   return { ...base, tone: "left", note: { key: "auditImport.to.unknown" } };
     // "missing" (the mapper never decided) and anything unforeseen: left out.
     default:          return { ...base, tone: "left", note: { key: "auditImport.to.unread" } };

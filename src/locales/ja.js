@@ -869,6 +869,8 @@ export const strings = {
   "auditImport.to.unread":        "読み取れませんでした",
   "auditImport.to.coop":          "Co-op、追加していません",
   "auditImport.to.duplicate":     "計上済み",
+  "auditImport.to.completed":     "履修済み",
+  "auditImport.alreadyDone":      "履修済みのため再度追加していません：{codes}。再履修する場合は手動で追加してください。",
   "auditImport.to.skipped":       "科目コードなし",
   "auditImport.remove":           "取り除く",
   "auditImport.pick":             "PDF を読み込む",

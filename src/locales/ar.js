@@ -867,6 +867,8 @@ export const strings = {
   "auditImport.to.unread":        "تعذّرت قراءته",
   "auditImport.to.coop":          "Co-op، لم يُضف",
   "auditImport.to.duplicate":     "محسوب مسبقًا",
+  "auditImport.to.completed":     "مُنجز مسبقًا",
+  "auditImport.alreadyDone":      "مُنجزة مسبقًا، لذا لم تُضف مرة أخرى: {codes}. هل تعيد أحدها؟ أضفه يدويًا.",
   "auditImport.to.skipped":       "بلا رمز مقرر",
   "auditImport.remove":           "إزالة",
   "auditImport.pick":             "استيراد PDF",

@@ -868,6 +868,8 @@ export const strings = {
   "auditImport.to.unread":        "पढ़ी नहीं जा सकी",
   "auditImport.to.coop":          "Co-op, जोड़ा नहीं गया",
   "auditImport.to.duplicate":     "पहले ही गिना गया",
+  "auditImport.to.completed":     "पहले ही पूरा किया गया",
+  "auditImport.alreadyDone":      "पहले ही पूरे हो चुके हैं, इसलिए दोबारा नहीं जोड़े गए: {codes}। कोई दोबारा ले रहे हैं? उसे ख़ुद जोड़ें।",
   "auditImport.to.skipped":       "कोई कोर्स कोड नहीं",
   "auditImport.remove":           "हटाएँ",
   "auditImport.pick":             "PDF आयात करें",
