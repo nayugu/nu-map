@@ -166,6 +166,16 @@ export function buildPlanFromAudit(record, {
     return pid;
   };
 
+  // Takes are numbered (#2, #3) in CALENDAR order, never the order the PDF
+  // happens to print its terms in: the app reads #2 as the attempt after the
+  // first, so a document listing Spring before Fall would otherwise hang a fail
+  // or a retake on the wrong attempt. Undated takes (Incoming Credit) come
+  // first. Array sort is stable, so equal terms keep the document's order.
+  const when = (season, year) => {
+    const s = placeable(season);
+    return s ? ord(s, year) : -Infinity;
+  };
+  recordTakes.sort((a, b) => when(a.transfer ? null : a.season, a.year) - when(b.transfer ? null : b.season, b.year));
   for (const t of recordTakes) {
     const pid = place(t.id, t.transfer ? null : placeable(t.season), t.year);
     if (!pid) { skip(t.line, "duplicate"); continue; }
@@ -202,6 +212,7 @@ export function buildPlanFromAudit(record, {
     .filter(t => !NOT_EARNED.has(String(t.grade ?? "").toUpperCase()))
     .map(t => t.id));
   const alreadyCompleted = [];
+  planned.sort((a, b) => when(a.season, a.year) - when(b.season, b.year));
   for (const p of planned) {
     const id = resolve(p.code);
     if (!id) { skip(p.line, "unknown"); continue; }

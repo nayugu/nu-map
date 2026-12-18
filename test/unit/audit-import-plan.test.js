@@ -277,6 +277,42 @@ test("splitProgramTitle reads both orders", () => {
   assert.deepEqual(splitProgramTitle("Biology"), { name: "biology", degree: null, campus: null });
 });
 
+// ── Order: the document's layout must not change the plan ────────────
+
+test("ORDER: shuffled terms, header and sections import the SAME plan", () => {
+  const SEP = SAMPLE_PLAN_LINES.find(l => /^-\s*-{10,}/.test(l));
+  const header = SAMPLE_PLAN_LINES.slice(0, 6);
+  const blocks = [[]];
+  for (const l of SAMPLE_PLAN_LINES.slice(6)) { if (l === SEP) blocks.push([]); else blocks.at(-1).push(l); }
+  const canon = (lines) => {
+    const r = build(lines);
+    return JSON.stringify([Object.entries(r.data.placements).sort(), Object.entries(r.data.grades).sort(),
+      [...r.report.unknownCodes].sort(), [...r.report.noCode].sort(), [...r.report.alreadyCompleted].sort(),
+      r.data.entSem, r.data.entYear, r.data.gradSem, r.data.gradYear]);
+  };
+  const want = canon(SAMPLE_PLAN_LINES);
+  let seed = 7;
+  const rand = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const shuffle = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  for (let trial = 0; trial < 200; trial++) {
+    const keepSeparators = rand() < 0.5;
+    const body = shuffle(blocks).flatMap((b, i) => (i && keepSeparators ? [SEP, ...b] : b));
+    assert.equal(canon([...shuffle(header), ...body]), want, `trial ${trial}`);
+  }
+});
+
+test("ORDER: retakes are numbered in calendar order, whatever order the PDF prints its terms in", () => {
+  const head = ["Printed: 03/02/2027", "Catalog Year: Fall 2025", "FL25\tCS 3000\t4.00\tF", "x"];
+  const fall = ["FL27\tCS 3000\t4.00\tPL", "y"], spring = ["SP28\tCS 3000\t4.00\tPL", "z"];
+  for (const lines of [[...head, ...fall, ...spring], [...head, ...spring, ...fall], [...spring, ...fall, ...head]]) {
+    const p = build(lines).data.placements;
+    assert.deepEqual([p.CS3000, p["CS3000#2"], p["CS3000#3"]], ["fall2025", "fall2027", "spr2028"]);
+  }
+  const exportOrder = (first, second) => build(plan([second[0], second[1], first[0], first[1]])).data.placements;
+  const p = exportOrder(["Fall 2027 (4.0 Hours)", "CS  2800 (4.0 Hours) Logic"], ["Spring 2028 (4.0 Hours)", "CS  2800 (4.0 Hours) Logic"]);
+  assert.deepEqual([p.CS2800, p["CS2800#2"]], ["fall2027", "spr2028"], "the plan export, Spring printed first");
+});
+
 // ── The property the module exists to hold ───────────────────────────
 
 test("PROPERTY: over random plans, every printed code is placed or listed — none vanish", () => {
