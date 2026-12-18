@@ -16,7 +16,7 @@ import { parse } from 'node-html-parser';
 import {
   parseRequirements, parseTotalCredits, findLeakedMarkers,
   extractPlanOfStudyCourses, normalizeConcentrationHref, listRequirementPanes,
-  UNDERGRAD_PROFILE, GRAD_PROFILE,
+  foldCoopAlternative, UNDERGRAD_PROFILE, GRAD_PROFILE,
 } from '../../scripts/lib/catalog-program-parser.js';
 import { planPanes, assertPaneCoverage } from '../../scripts/lib/program-variants.js';
 
@@ -232,6 +232,119 @@ test('parser › political-science-ba › all eight concentrations, none mandato
   assert.ok(concTitles(r).some(t => /Law and Legal Studies/i.test(t)));
   // "Political Science Concentrations (Optional)" — must not be forced.
   assert.equal(r.concentrations.minOptions, 0);
+});
+
+// ── A co-op as the alternative to a course list ──────────────────────────────
+
+const COOP_KEYS = ['COOP3945', 'COOP3946', 'COOP3947', 'COOP3948'];
+const keysOf = node => (node.courses ?? []).map(c => `${c.subject}${c.classId}`);
+
+test('parser › political-science-ba › the experiential choice is ONE section, co-op included', () => {
+  // The page prints "Complete one course or experience from the following
+  // options" over two areaheader groups, "Courses" and "Co-op or Study Abroad".
+  // Two sections meant a student on co-op saw the course row stay unmet.
+  const r = ug('political-science-ba');
+  assert.ok(!titles(r).includes('Co-op or Study Abroad'), titles(r).join(' | '));
+  assert.ok(!titles(r).includes('Courses'), titles(r).join(' | '));
+  const s = r.requirementSections.find(x => x.title === 'Political Science Experiential Learning Requirement');
+  assert.ok(s, `no experiential section: ${titles(r).join(' | ')}`);
+  assert.equal(s.minRequirementCount, 1);
+  assert.equal(s.requirements.length, 1);
+  assert.equal(s.requirements[0].type, 'OR');
+  assert.deepEqual(keysOf(s.requirements[0]),
+    ['POLS4910', 'POLS4915', 'POLS4918', 'POLS4942', ...COOP_KEYS]);
+  // Study abroad has no registration to name, so its sentence must survive.
+  assert.ok(s.notes.some(n => /study-abroad experience/.test(n)), JSON.stringify(s.notes));
+  // The codeless half carried creditsRequired: 4, which the planner spent as a
+  // prose label on top of the course — the fold must not carry it over.
+  assert.equal(s.creditsRequired, undefined);
+});
+
+// The fold's refusals, each one hostile. Built from the parsed BA pair so the
+// shapes are the real ones, then broken one property at a time.
+const pair = () => {
+  const course = {
+    type: 'SECTION', title: 'Courses', minRequirementCount: 1,
+    requirements: [{ type: 'OR', courses: [
+      { type: 'COURSE', subject: 'POLS', classId: 4910 },
+      { type: 'COURSE', subject: 'POLS', classId: 4942 },
+    ] }],
+    notes: ['Complete one of the following:'],
+  };
+  const alt = {
+    type: 'SECTION', title: 'Co-op or Study Abroad', minRequirementCount: 1,
+    requirements: [], creditsRequired: 4,
+    notes: ['Complete one cooperative education experience or one study-abroad experience.'],
+  };
+  return [course, alt];
+};
+const STATED = ['Complete one course or experience from the following options.'];
+const H = 'Experiential Learning Requirement';
+
+test('foldCoopAlternative › folds the real shape, in either order', () => {
+  for (const sections of [pair(), pair().reverse()]) {
+    const out = foldCoopAlternative(sections, H, STATED, UNDERGRAD_PROFILE);
+    assert.equal(out.length, 1);
+    assert.deepEqual(keysOf(out[0].requirements[0]), ['POLS4910', 'POLS4942', ...COOP_KEYS]);
+  }
+});
+
+test('foldCoopAlternative › the disjunction can be stated inside the table (the BS)', () => {
+  const [course, alt] = pair();
+  course.notes = ['Complete one course or experience from the following:'];
+  course.requirements[0] = { type: 'XOM', numCreditsMin: 4, courses: course.requirements[0].courses };
+  const out = foldCoopAlternative([course, alt], H, [], UNDERGRAD_PROFILE);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].requirements[0].type, 'OR', 'a 4 SH pool would refuse a 0 SH co-op');
+});
+
+test('foldCoopAlternative › refuses when nothing says the two are alternatives', () => {
+  // The same two groups also read as "take a course AND do a co-op". Folding
+  // that would delete a requirement, so the statement is not optional.
+  const s = pair();
+  assert.equal(foldCoopAlternative(s, H, [], UNDERGRAD_PROFILE), s);
+  assert.equal(foldCoopAlternative(s, H, ['Complete both of the following.'], UNDERGRAD_PROFILE), s);
+});
+
+test('foldCoopAlternative › refuses anything but the anchored co-op sentence', () => {
+  for (const note of [
+    'Complete one cooperative education experience or one study-abroad experience, approved by the department.',
+    'Complete one international co-op experience.',
+    'Complete at least one "international semester" via study abroad, international internship, international co-op, or two short-term programs.',
+  ]) {
+    const [course, alt] = pair();
+    alt.notes = [note];
+    const s = [course, alt];
+    assert.equal(foldCoopAlternative(s, H, STATED, UNDERGRAD_PROFILE), s, note);
+  }
+  // Extra prose beside the sentence may carry a condition: refuse.
+  const [course, alt] = pair();
+  alt.notes = [...alt.notes, 'Must be completed after the second year.'];
+  const s = [course, alt];
+  assert.equal(foldCoopAlternative(s, H, STATED, UNDERGRAD_PROFILE), s);
+});
+
+test('foldCoopAlternative › refuses a course side that one OR cannot hold', () => {
+  const variants = [
+    c => { c.requirements.push({ type: 'COURSE', subject: 'POLS', classId: 4918 }); },  // two nodes
+    c => { c.requirements[0].courses.push({ type: 'AND', courses: [] }); },            // a lab pair
+    c => { c.requirements[0].courses.push({ type: 'RANGE', subject: 'POLS', idRangeStart: 4000, idRangeEnd: 4999 }); },
+    c => { c.requirements = [{ type: 'AND', courses: c.requirements[0].courses }]; },  // all of them
+  ];
+  for (const breakIt of variants) {
+    const [course, alt] = pair();
+    breakIt(course);
+    const s = [course, alt];
+    assert.equal(foldCoopAlternative(s, H, STATED, UNDERGRAD_PROFILE), s);
+  }
+});
+
+test('foldCoopAlternative › refuses on a graduate page and on a third group', () => {
+  const s = pair();
+  assert.equal(foldCoopAlternative(s, H, STATED, GRAD_PROFILE), s,
+    'COOP 3945–3948 are undergraduate registrations');
+  const three = [...pair(), { type: 'SECTION', title: 'Other', requirements: [], minRequirementCount: 1 }];
+  assert.equal(foldCoopAlternative(three, H, STATED, UNDERGRAD_PROFILE), three);
 });
 
 // ── Concentrations misread as mandatory requirements ─────────────────────────

@@ -70,9 +70,14 @@ test("the corpus still names COOP where we measured it", () => {
   // the corpus, not the reading: the undergraduate tree now ships TWO editions,
   // so a program that names COOP in both is counted twice, and NEU opened a New
   // York campus whose programs carry an `Optional Co-op` section apiece.
+  //
+  // 63 → 65 on 2026-12-18: Political Science BA and BS now name COOP 3945–3948,
+  // because their Experiential Learning Requirement is one course OR a co-op and
+  // the parser folds the codeless "Co-op or Study Abroad" group into that choice
+  // (`foldCoopAlternative`). Counted by name, so both editions are one program.
   const progs = new Set(SECTIONS.map(s => s.prog));
-  assert.equal(progs.size, 63, `expected 63 COOP-naming programs, found ${progs.size}`);
-  assert.ok(SECTIONS.length >= 63);
+  assert.equal(progs.size, 65, `expected 65 COOP-naming programs, found ${progs.size}`);
+  assert.ok(SECTIONS.length >= 65);
 });
 
 test("a placed co-op satisfies the great majority of COOP sections", () => {
@@ -83,8 +88,10 @@ test("a placed co-op satisfies the great majority of COOP sections", () => {
   const after = SECTIONS.filter(({ sec }) => satisfies(sec, GRANTED));
   // 32 → 68 on the 2026-2027 roll: two editions of the undergraduate tree are
   // now shipped, so most COOP sections are counted once per edition.
-  assert.equal(after.length, 68,
-    `a placed co-op satisfies ${after.length} sections; it satisfied 68 when measured`);
+  // 68 → 72 on 2026-12-18: the Political Science BA and BS experiential
+  // sections, once per edition (see the test above).
+  assert.equal(after.length, 72,
+    `a placed co-op satisfies ${after.length} sections; it satisfied 72 when measured`);
 });
 
 test("the sections a co-op does NOT satisfy are the ones it should not", () => {

@@ -1276,6 +1276,100 @@ function parseTable(table, h2Title, profile) {
   }).filter(Boolean);
 }
 
+// ── A co-op as the alternative to a course list ──────────────────────────────
+//
+// Political Science BA and BS print their Experiential Learning Requirement as
+// ONE choice laid out as two areaheader groups:
+//
+//   Complete one course or experience from the following options.
+//     Courses                Complete one of the following:  POLS 4910 / 4915 / 4918 / 4942
+//     Co-op or Study Abroad  Complete one cooperative education experience or
+//                            one study-abroad experience.
+//
+// `parseTable` turns every areaheader group into its own SECTION, which is right
+// almost everywhere and wrong here: it shipped two required sections, so a
+// student who did the co-op saw the course row stay unmet, and the codeless
+// half — which can never tick — also took 4 SH out of the free electives as a
+// prose label, charging the student twice for one requirement.
+//
+// The fold makes it one section whose OR holds the courses AND the co-op
+// registrations. A co-op block whose course field names `COOP 3945` then
+// satisfies it through the existing work-term grant, exactly as it already
+// satisfies International Business's "Business Experiential Learning" — which
+// is where the four registrations below come from: that is the catalog's own
+// enumeration of what an undergraduate "co-op experience" registers. Study
+// abroad has no registration to name, so it stays what it was: a verbatim
+// sentence on the section. Credit needs no special case: OR takes its cheapest
+// branch, the registrations are 0 SH, and `withdrawWorkExperience` already
+// knows a mixed course-or-co-op cell (it is International Business's shape).
+//
+// Every condition is a refusal, because folding a co-op into an OR beside a
+// requirement it does NOT replace would delete a requirement — the direction
+// that never recovers:
+//   · the heading or the table must STATE the disjunction ("one course or
+//     experience"). The co-op sentence alone reads just as well as a mandatory
+//     co-op beside a mandatory course;
+//   · the co-op sentence is ANCHORED and must be the group's only prose;
+//   · exactly two groups, the other a single pick-one over plain courses;
+//   · undergraduate only — these four registrations are undergraduate courses.
+// Measured over the 768 cached live pages: 20 codeless groups mention a co-op
+// at all, 18 of them the "international semester" rule (a different
+// requirement, which this does not touch), and the anchored sentence matches
+// exactly the two Political Science pages.
+const COOP_ALTERNATIVE =
+  /^Complete one (?:cooperative education|co-op) experience(?: or one study[- ]abroad experience)?\.?$/i;
+const COURSE_OR_EXPERIENCE = /\bone course or experience\b/i;
+const UNDERGRAD_COOP_REGISTRATIONS = [3945, 3946, 3947, 3948];
+
+/**
+ * Fold a "course list OR co-op" pair of sections from ONE table into one
+ * section. Returns `sections` untouched unless every condition above holds.
+ *
+ * @param {object[]} sections  what `parseTable` returned for one table
+ * @param {string}   title     the owning heading, which names the whole choice
+ * @param {string[]} prose     paragraphs under that heading, outside the table
+ * @param {object}   profile   UNDERGRAD_PROFILE | GRAD_PROFILE
+ */
+export function foldCoopAlternative(sections, title, prose, profile) {
+  if (profile?.level !== 'undergrad' || sections.length !== 2) return sections;
+  const clean = t => String(t).replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
+
+  const alt = sections.find(s => !s.requirements?.length && s.notes?.length &&
+    s.notes.every(n => COOP_ALTERNATIVE.test(clean(n))));
+  const course = sections.find(s => s !== alt);
+  if (!alt || !course) return sections;
+
+  // One pick-one node over plain courses: an OR, or the XOM a credit-hinted
+  // instruction row produces (the BS: "Complete one course or experience from
+  // the following: [4]"). Anything richer — a lab pair, a range, two nodes —
+  // would not survive being flattened into one OR, so it is refused.
+  const reqs = course.requirements ?? [];
+  if (reqs.length !== 1 || !['OR', 'XOM'].includes(reqs[0].type)) return sections;
+  const courses = reqs[0].courses ?? [];
+  if (!courses.length || !courses.every(c => c.type === 'COURSE')) return sections;
+
+  const stated = [...prose, ...(course.notes ?? []), ...(course._comments ?? [])]
+    .some(t => COURSE_OR_EXPERIENCE.test(clean(t)));
+  if (!stated) return sections;
+
+  const notes = [...(course.notes ?? []), ...alt.notes];
+  const comments = [...(course._comments ?? []), ...(alt._comments ?? [])];
+  return [{
+    type: 'SECTION',
+    title,
+    requirements: [{
+      type: 'OR',
+      courses: [
+        ...courses,
+        ...UNDERGRAD_COOP_REGISTRATIONS.map(classId => ({ type: 'COURSE', subject: 'COOP', classId })),
+      ],
+    }],
+    minRequirementCount: 1,
+    notes,
+    ...(comments.length ? { _comments: comments } : {}),
+  }];
+}
+
 export function findLeakedMarkers(obj, path = '') {
   if (!obj || typeof obj !== 'object') return [];
   const leaks = [];
@@ -2409,7 +2503,8 @@ export function parseRequirements(pageRoot, profile, ctx = {}) {
     }
 
     for (const tb of tableBlocks) {
-      const sections = parseTable(tb.el, title, profile);
+      const sections = foldCoopAlternative(
+        parseTable(tb.el, title, profile), title, adjacentParas(headingIdx), profile);
       consumed.add(tb);
       for (const s of sections) {
         if (extractGpa(s, GPA_HEADING.test(title) ? adjacentParas(headingIdx) : [])) continue;

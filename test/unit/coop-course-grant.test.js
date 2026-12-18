@@ -16,6 +16,8 @@
 // anyway. Degrade to less information, never to wrong information.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { workTermGrants, computeGrantedAttrs } from "../../src/core/specialTermUtils.js";
 import { derivePlanSets } from "../../src/core/planModel.js";
 import { allocateSections, calculateGeneralElectives } from "../../src/core/gradRequirements.js";
@@ -188,4 +190,42 @@ test("COOP 3945 is a zero-credit course, so it cannot inflate a credit pool", ()
   const [res] = allocateSections([xom], new Set(["COOP3945", "CS2500"]), new Set(), courseMap);
   const pool = res.children[0];
   assert.equal(pool.satSh, 4, "the zero-credit co-op contributed phantom credit to the pool");
+});
+
+// ── Political Science: a co-op REPLACES the experiential course ─────
+
+test("Political Science BA/BS: a co-op satisfies the experiential requirement, in both editions", () => {
+  // The catalog's Experiential Learning Requirement is one POLS course OR a
+  // co-op OR study abroad. It used to ship as two required sections — the
+  // course list, and a codeless "Co-op or Study Abroad" that could never tick —
+  // so a student on co-op saw the course row stay unmet. Read off the COMMITTED
+  // records, both editions, because the 2026 one cannot be re-scraped.
+  const root = fileURLToPath(new URL("../../data/northeastern/programs/undergraduate/", import.meta.url));
+  const courseMap = {
+    COOP3945: { subject: "COOP", number: "3945", sh: 0 },
+    POLS4910: { subject: "POLS", number: "4910", sh: 4 },
+  };
+  for (const year of ["2026", "2027"]) {
+    for (const v of ["ba", "bs"]) {
+      const file = `${root}${year}/social-sciences-humanities/political_science_${v}_(boston)/requirements.json`;
+      const { requirementSections } = JSON.parse(readFileSync(file, "utf8"));
+      const where = `${year} ${v.toUpperCase()}`;
+      assert.ok(!requirementSections.some(s => s.title === "Co-op or Study Abroad"),
+        `${where}: the codeless co-op section is back`);
+      const section = requirementSections.find(s => s.title === "Political Science Experiential Learning Requirement");
+      assert.ok(section, `${where}: no experiential section`);
+
+      const sat = (placed) => allocateSections([section], new Set(placed), new Set(), courseMap)[0].sat;
+      assert.equal(sat([]), false, `${where}: satisfied with nothing placed`);
+      assert.equal(sat(["COOP3945"]), true, `${where}: a co-op recorded as COOP 3945 did not satisfy it`);
+      assert.equal(sat(["POLS4910"]), true, `${where}: the course route stopped working`);
+
+      // …and through the real grant path, from a placed co-op card.
+      const { placedSet } = derivePlanSets({
+        placements: {}, courseMap, dynSemIdx: SEM_IDX, curIdx: 2,
+        specialTermPl: coopAt("sem2", "COOP3945"), specialTermTypes: TYPES,
+      });
+      assert.equal(sat(placedSet), true, `${where}: a placed co-op card did not reach the requirement`);
+    }
+  }
 });

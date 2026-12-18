@@ -32,7 +32,7 @@
       "level": "partial",
       "kind": "major",
       "score": 0.83,
-      "checkedAt": "2026-11-01",
+      "checkedAt": "2026-12-18",
       "sourceUrl": "https://catalog.northeastern.edu/undergraduate/social-sciences-humanities/political-science/political-science-bs/",
       "sourcesAvailable": [
         "requirement-tables",
@@ -42,7 +42,7 @@
       "counters": {
         "tablesUnaccounted": 0,
         "leakedMarkers": 0,
-        "unenumeratedSections": 3,
+        "unenumeratedSections": 2,
         "duplicateSectionTitles": 0,
         "duplicateConcentrationTitles": 0,
         "zeroTotal": 0,
@@ -65,15 +65,8 @@
         {
           "check": "unenumerated-sections",
           "severity": "info",
-          "message": "3 section(s) state a credit requirement whose courses the catalog does not list, so completion of those cannot be checked automatically",
+          "message": "2 section(s) state a credit requirement whose courses the catalog does not list, so completion of those cannot be checked automatically",
           "detail": [
-            {
-              "key": "unenumeratedSection",
-              "params": {
-                "title": "Co-op or Study Abroad",
-                "sh": 4
-              }
-            },
             {
               "key": "unenumeratedSection",
               "params": {
@@ -192,8 +185,7 @@
       "title": "Political Science Experiential Learning Requirement",
       "requirements": [
         {
-          "type": "XOM",
-          "numCreditsMin": 4,
+          "type": "OR",
           "courses": [
             {
               "type": "COURSE",
@@ -214,6 +206,26 @@
               "type": "COURSE",
               "subject": "POLS",
               "classId": 4942
+            },
+            {
+              "type": "COURSE",
+              "subject": "COOP",
+              "classId": 3945
+            },
+            {
+              "type": "COURSE",
+              "subject": "COOP",
+              "classId": 3946
+            },
+            {
+              "type": "COURSE",
+              "subject": "COOP",
+              "classId": 3947
+            },
+            {
+              "type": "COURSE",
+              "subject": "COOP",
+              "classId": 3948
             }
           ]
         }
@@ -221,16 +233,7 @@
       "minRequirementCount": 1,
       "notes": [
         "Note: Up to two credit-bearing courses count toward political science electives.",
-        "Complete one course or experience from the following:"
-      ]
-    },
-    {
-      "type": "SECTION",
-      "title": "Co-op or Study Abroad",
-      "requirements": [],
-      "minRequirementCount": 1,
-      "creditsRequired": 4,
-      "notes": [
+        "Complete one course or experience from the following:",
         "Complete one cooperative education experience or one study-abroad experience."
       ]
     },
