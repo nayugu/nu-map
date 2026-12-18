@@ -25,3 +25,9 @@ test-results/
 # Opt-in HTML cache for the catalog scrapers (CATALOG_HTML_CACHE=.cache/catalog).
 # Development only — never enabled in CI, which must see the live catalog.
 .cache/
+
+# Degree audit plan PDFs carry a student's name and NUID. Real ones are used
+# as local-only fixtures for the uAchieve importer and must never be committed;
+# the committed fixtures under test/ are synthetic.
+/view-plan*.pdf
+/.private/

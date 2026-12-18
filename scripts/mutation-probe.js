@@ -80,6 +80,11 @@ const DESCOREQ_TEST = "cd test/unit      && node --test description-coreq.test.j
 const RETAIN_TEST   = "cd test/unit      && node --test course-retention.test.js";
 const RETUNION_TEST = "cd test/unit      && node --test retired-union.test.js";
 const PREREQ_TEST   = "cd test/unit      && node --test prereq-parse.test.js";
+const AUDIT_PDF     = "src/core/auditImport/pdfText.js";
+const AUDIT_PARSE   = "src/core/auditImport/auditParse.js";
+const AUDIT_PLAN    = "src/core/auditImport/auditToPlan.js";
+const AUDIT_ABBR    = "src/core/auditImport/abbrevMatch.js";
+const AUDIT_TESTS   = "cd test/unit      && node --test audit-import-pdf.test.js audit-import-parse.test.js audit-import-plan.test.js";
 // A BROWSER command, because the ranking it guards is a React useMemo and
 // nothing in Node evaluates a component body. Slow (it rebuilds), so these
 // mutants are worth running with --only rather than in every sweep.
@@ -979,6 +984,71 @@ const MUTANTS = [
     from: "  return tables > 0 || titleNamesCredential(data?.name);",
     to:   "  return true;",
     run: [PROGRAMS_ARE_PROGRAMS] },
+
+  // ── Degree audit import (docs/degree-audit-import-design.md) ────
+  // The importer's whole risk is a placement in a begun term, which the
+  // planner reads as TAKEN. Each mutant restores one way of making that, or
+  // one way of losing a course, or of leaking the student's identity.
+  { name: "audit-import: a stale planned course in a begun term is placed after all",
+    file: AUDIT_PLAN,
+    from: "    if (begun(season, p.year)) {",
+    to:   "    if (false) {",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: a planned retake of a course already taken is planned again",
+    file: AUDIT_PLAN,
+    from: "    if (recordIds.has(id) && !repeatable && !options.keepPlannedRepeats) {",
+    to:   "    if (false) {",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: an unresolved code vanishes without a report",
+    file: AUDIT_PLAN,
+    from: "      note(\"unresolved\", {",
+    to:   "      void (\"unresolved\", {",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: transfer credit lands in the term it was posted",
+    file: AUDIT_PLAN,
+    from: "    if (t.transfer) {\n      semId = INCOMING;\n    } else if (t.season) {",
+    to:   "    if (t.season) {",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: a fall co-op reaches back before the entry term",
+    file: AUDIT_PLAN,
+    from: "        if (ord(before.season, before.year) >= entryOrd\n            && shIn(",
+    to:   "        if (shIn(",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: a 0.0-hour duplicate overrides the course's credit",
+    file: AUDIT_PLAN,
+    from: "    if (t.hours > 0 && catSH",
+    to:   "    if (t.hours >= 0 && catSH",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: the student's name/NUID is kept instead of withheld",
+    file: AUDIT_PARSE,
+    from: "        if (key === \"__personal\") { rec.ignored.push(",
+    to:   "        if (key === \"__personal\") { rec.header.programs.push(value); rec.ignored.push(",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: every unread line is kept verbatim (the page prints the name in one)",
+    file: AUDIT_PARSE,
+    from: "    if (suspicious) rec.unread.push({ line: lineNo, text });",
+    to:   "    rec.unread.push({ line: lineNo, text });",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: a take printed under two requirements counts twice",
+    file: AUDIT_PARSE,
+    from: "      if (takeKeys.has(key)) { lastTake = null; skipTitle = true; continue; }\n",
+    to:   "",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: pages are read in file order, not page-tree order",
+    file: AUDIT_PDF,
+    from: "  if (catalog?.Pages) walk(catalog.Pages, null);",
+    to:   "",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: the font's stated widths are ignored when placing word gaps",
+    file: AUDIT_PDF,
+    from: "    if (t) runs.push({ x: m[4], y: m[5], xEnd: e[4],",
+    to:   "    if (t) runs.push({ x: m[4], y: m[5],",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: a number in a title is matched as an abbreviation",
+    file: AUDIT_ABBR,
+    from: "  if (/^\\d+$/.test(a) || /^\\d+$/.test(f)) return a === f;\n",
+    to:   "",
+    run: [AUDIT_TESTS] },
 ];
 
 const argv = process.argv.slice(2);
