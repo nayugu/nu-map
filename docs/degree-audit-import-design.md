@@ -82,8 +82,10 @@ An audit carries the student's **name and NUID**. Three rules:
 1. **Nothing leaves the browser.** The PDF is decoded in the page with the
    platform's own `DecompressionStream`; no server, no worker, no library.
 2. **The parser withholds identity.** Header keys `Student`, `StudentID`,
-   `NUID` and `Name` are recorded as ignored lines with the text replaced by
-   `(withheld)`, so nothing downstream ever sees them. Unit tests and the
+   `NUID` and `Name` are recorded with their LABEL only (`Student:`); the value
+   is never stored, so nothing downstream can see it. The read view prints the
+   label with a fixed mask (`Student: ••••••`), so the student can see the field
+   was read and deliberately left out. Unit tests and the
    browser test both check that the fixture's name and ID appear nowhere in what
    was stored.
 3. **No real audit enters the repo.** Every fixture is synthetic
@@ -118,9 +120,21 @@ parser and mapper take lines of text, so only `pdfText.js` would change.
 
 Every printed code ends up either placed or listed as unreadable. A property
 test (300 random records) holds it, together with: co-ops are never placed, and
-every placement stays inside the plan's window. Lines that look like a course
-but did not parse (a code plus hours) are listed beside the unknown codes rather
-than dropped.
+every placement stays inside the plan's window. Any line that names a course
+code but did not parse is listed beside the unknown codes rather than dropped.
+That rule used to require a code plus hours. It was widened because missing one
+line costs more than listing a few extra prose lines (measured on the real
+sample: 3 extra lines against 34 courses).
+
+The summary keeps the missing codes in a capped, scrollable list with a Copy
+button, so even a long list cannot push the panel off screen. **Show the PDF as
+read** opens a full account: every line of the audit in order, each marked
+with what happened to it (a term, Incoming Credit, not in the catalog, co-op,
+duplicate), and anything not read highlighted. It is deliberately not a copy of
+the PDF and not NU Map course cards. Codes in bold, the printed title beside
+them, layout noise tidied (`readView.js`, `tidy`), in JetBrains Mono so codes
+line up. Courses are not clickable yet. The dialog is portalled out of the app
+root, so it sets its own font; without that it rendered in Times.
 
 ## Open decisions
 
