@@ -16,6 +16,7 @@ import { useLanguage }    from "../context/LanguageContext.jsx";
 import { useInstitution } from "../context/InstitutionContext.jsx";
 import PlanTree, { FolderIcon } from "./PlanTree.jsx";
 import ContextMenu, { useLongPress } from "./ContextMenu.jsx";
+import AuditImportSheet from "./AuditImportSheet.jsx";
 import {
   flattenTree, buildSearchIndex, matchIds, moveTargets, planMove,
   topmostNodes, normalizeSearchText, MAX_DEPTH, SORT_MODES,
@@ -125,6 +126,7 @@ export default function PlanLibrary() {
   const setNotice = (msg, bad = true) => { setNoticeRaw(msg); setNoticeBad(bad); };
   const [drag, setDrag]             = useState(null);   // { ids }
   const [showTrash, setShowTrash]   = useState(false);  // recently-deleted sheet
+  const [auditFiles, setAuditFiles] = useState(null);   // degree audit PDFs under review
   // Reordering is only offered under manual sort: name and recency derive
   // position from the records, so a stored order would be invisible there.
   const manualOrder = folderSort === "manual";
@@ -427,8 +429,15 @@ export default function PlanLibrary() {
     { key: "bundle", label: t("folders.io.asJson"),   onSelect: () => doExport(ids, "bundle") },
   ];
 
-  const doImport = async (files) => {
-    if (!files?.length) return;
+  const doImport = async (allFiles) => {
+    if (!allFiles?.length) return;
+    // A PDF is a degree audit plan, never a library file: it goes to the
+    // review sheet, which asks its questions before anything is written.
+    const isPdf = f => /\.pdf$/i.test(f.name) || f.type === "application/pdf";
+    const pdfs = allFiles.filter(isPdf);
+    const files = allFiles.filter(f => !isPdf(f));
+    if (pdfs.length) setAuditFiles(pdfs);
+    if (!files.length) return;
     const res = await importLibraryFiles(files, t("folders.io.importedFolder", {
       date: new Date().toISOString().slice(0, 10),
     }));
@@ -1041,7 +1050,7 @@ export default function PlanLibrary() {
             ref={fileRef}
             type="file"
             multiple
-            accept="application/json,.json,application/zip,.zip"
+            accept="application/json,.json,application/zip,.zip,application/pdf,.pdf"
             style={{ display: "none" }}
             onChange={e => {
               const files = [...(e.target.files ?? [])];
@@ -1431,6 +1440,7 @@ export default function PlanLibrary() {
           folders to hold one plan invents structure nobody asked for. ⌘Z is
           the way back to the exact spot; this is the way back after a reload,
           when the undo history is gone. */}
+      {auditFiles && <AuditImportSheet files={auditFiles} onClose={() => setAuditFiles(null)} />}
       {showTrash && (
         <div
           onClick={e => { e.stopPropagation(); setShowTrash(false); }}

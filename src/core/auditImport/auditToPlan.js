@@ -83,8 +83,10 @@ export function buildPlanFromAudit(record, { courseMap = {}, calendar, programs 
     const id = courseIdOf(code);
     if (courseMap[id]) return id;
     if (!unresolvedSeen.has(codeKey(code))) {
+      // The app's courseMap also holds repeat-instance clones ("CS3100#2");
+      // a suggestion is a catalog course, never a second take of one.
       const candidates = Object.values(courseMap)
-        .filter(c => c.subject === code.subject)
+        .filter(c => c.subject === code.subject && !String(c.id).includes("#"))
         .map(c => ({ id: c.id, title: c.title }));
       unresolvedSeen.set(codeKey(code), true);
       note("unresolved", { code: codeKey(code), title, suggestions: rankByTitle(title, candidates) });
