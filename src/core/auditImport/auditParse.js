@@ -170,7 +170,8 @@ function looksLikeRecord(text) {
  *   unread: {line: number, text: string}[],   // course-shaped lines we could not read
  *   unreadCount: number,                       // every unclassified line, shown or not
  *   lines: {line: number, text: string|null,   // every non-blank line, in order
- *           kind: 'course'|'repeat'|'title'|'heading'|'header'|'withheld'|'skipped'|'unread'|'hidden'}[],
+ *           kind: 'course'|'repeat'|'title'|'heading'|'header'|'withheld'|'skipped'|'unread'|'hidden',
+ *           code?: string, title?: string|null}[],   // code/title: course lines only
  * }} AuditRecord
  */
 export function parseAuditText(input) {
@@ -201,7 +202,9 @@ export function parseAuditText(input) {
   // PDF as read" draws. The same privacy rule as `unread`: a line nothing
   // classifies and that names no course keeps NO text (`hidden`), because it
   // can never be a course this importer could take and it may be the name.
-  const mark = (line, kind, text) => { rec.lines.push({ line, kind, text }); };
+  // A course line also carries its parsed code and printed title (`ref`, read
+  // once parsing ends: an audit-page title arrives on the NEXT line).
+  const mark = (line, kind, text, ref = null) => { rec.lines.push({ line, kind, text, ref }); };
 
   const takeKeys = new Set();
 
@@ -254,7 +257,7 @@ export function parseAuditText(input) {
       if (takeKeys.has(key)) { lastTake = null; skipTitle = true; mark(lineNo, "repeat", text); continue; }
       takeKeys.add(key);
       rec.takes.push(take);
-      mark(lineNo, "course", text);
+      mark(lineNo, "course", text, take);
       lastTake = take.title ? null : take;
       if (mode === "header") mode = "audit";
       continue;
@@ -322,8 +325,8 @@ export function parseAuditText(input) {
     if (m) {
       const [, subj, num, hours, title] = m;
       const course = { code: codeOf(subj, num), hours: parseFloat(hours), title: title.trim(), line: lineNo };
-      if (mode === "record") { rec.completed.push(course); mark(lineNo, "course", text); continue; }
-      if (mode === "term" && term) { term.courses.push(course); rec.sources.planExport = true; mark(lineNo, "course", text); continue; }
+      if (mode === "record") { rec.completed.push(course); mark(lineNo, "course", text, course); continue; }
+      if (mode === "term" && term) { term.courses.push(course); rec.sources.planExport = true; mark(lineNo, "course", text, course); continue; }
       // A course under a heading we do not recognise, or outside any section,
       // is exactly the variant this importer has never seen: shown, not guessed.
       unread(lineNo, mode === "unknown-section" ? `${unknownSection} ${text}` : text, true);
@@ -341,6 +344,10 @@ export function parseAuditText(input) {
 
   // Two sources can name the same program; it is still one program.
   rec.header.programs = [...new Set(rec.header.programs)];
+
+  rec.lines = rec.lines.map(({ ref, ...l }) => ref
+    ? { ...l, code: `${ref.code.subject} ${ref.code.number}`, title: ref.title || null }
+    : l);
 
   return rec;
 }

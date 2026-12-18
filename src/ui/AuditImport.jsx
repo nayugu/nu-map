@@ -75,6 +75,10 @@ export function useAuditPlan(record, { entry = null, grad = null } = {}) {
   }, [record, entry?.sem, entry?.year, grad?.sem, grad?.year, courseMap, calendar, majorRequirements]);
 }
 
+// Course codes and raw PDF text. Loaded from Google Fonts beside Inter (index.html);
+// the file is fetched only once something on the page draws in it.
+const MONO = "'JetBrains Mono', ui-monospace, monospace";
+
 const linkBtn = (size) => ({
   background: "none", border: "none", padding: 0, cursor: "pointer",
   color: "var(--text-4)", fontSize: size, textDecoration: "underline",
@@ -127,7 +131,7 @@ export function AuditImportSummary({ result, showPrograms = false, onRemove = nu
               is narrow, and a long list must scroll inside it rather than push
               the Create button off the screen. */}
           <div role="list" tabIndex={0} style={{
-            fontFamily: "ui-monospace, monospace", color: "var(--text-2)", marginTop: 3,
+            fontFamily: MONO, color: "var(--text-2)", marginTop: 3,
             wordBreak: "break-word", maxHeight: "9em", overflowY: "auto", overscrollBehavior: "contain",
             padding: "3px 6px", borderRadius: 5, border: "1px solid var(--border-2)", background: "var(--bg-surface)",
           }}>
@@ -145,10 +149,10 @@ export function AuditImportSummary({ result, showPrograms = false, onRemove = nu
 
 const TONE = {
   ok:      { color: "var(--text-1)" },
-  left:    { color: "var(--text-1)", background: "var(--warn-bg, rgba(251,191,36,0.18))", boxShadow: "inset 3px 0 0 var(--warn-text, #b45309)" },
-  dim:     { color: "var(--text-5)" },
-  heading: { color: "var(--text-1)", fontWeight: 700, marginTop: 8 },
-  meta:    { color: "var(--text-4)" },
+  left:    { color: "var(--text-1)", background: "var(--warn-bg, rgba(251,191,36,0.16))", boxShadow: "inset 3px 0 0 var(--warn-text, #b45309)" },
+  dim:     { color: "var(--text-4)" },
+  heading: { color: "var(--text-1)", fontWeight: 600, marginTop: 12, paddingBottom: 3, borderBottom: "1px solid var(--border-2)" },
+  meta:    { color: "var(--text-3)" },
 };
 
 /**
@@ -184,7 +188,10 @@ export function AuditReadView({ result, onClose }) {
       position: "fixed", inset: 0, zIndex: 10100, background: "rgba(0,0,0,0.45)",
       display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
     }}>
+      {/* Portalled into <body>, OUTSIDE the app root that sets Inter, so the
+          font must be stated here or the browser default (Times) shows. */}
       <div role="dialog" aria-modal="true" aria-label={t("auditImport.readTitle")} style={{
+        fontFamily: "'Inter', system-ui, sans-serif",
         width: "min(640px, 100%)", maxHeight: "min(86vh, 900px)", display: "flex", flexDirection: "column",
         background: "var(--bg-surface)", border: "1px solid var(--border-2)", borderRadius: 12,
         boxShadow: "0 18px 48px rgba(0,0,0,0.35)", overflow: "hidden",
@@ -202,21 +209,30 @@ export function AuditReadView({ result, onClose }) {
           }}>{t("folders.close")}</button>
         </div>
         <div role="list" tabIndex={0} style={{
-          overflowY: "auto", overscrollBehavior: "contain", padding: "4px 8px 12px",
-          borderTop: "1px solid var(--border-2)", fontSize: 12, lineHeight: 1.45,
+          overflowY: "auto", overscrollBehavior: "contain", padding: "2px 14px 14px",
+          borderTop: "1px solid var(--border-2)", fontFamily: MONO, fontSize: 12, lineHeight: 1.5,
         }}>
           {rows.map((r, i) => (
             <div key={i} role="listitem" data-tone={r.tone} style={{
-              display: "flex", gap: 12, alignItems: "baseline", padding: "2px 8px", borderRadius: 4, ...TONE[r.tone],
+              display: "flex", gap: 12, alignItems: "baseline", borderRadius: 4,
+              padding: "3px 6px", paddingInlineStart: r.indent ? 18 : 6, ...TONE[r.tone],
             }}>
-              <span style={{
-                flex: 1, minWidth: 0, wordBreak: "break-word",
-                fontFamily: r.tone === "heading" ? undefined : "ui-monospace, monospace",
-                fontStyle: r.text == null ? "italic" : undefined,
-              }}>{r.text ?? noteText(r.note)}</span>
+              <span style={{ flex: 1, minWidth: 0, wordBreak: "break-word", fontStyle: r.text == null ? "italic" : undefined }}>
+                {r.code ? (
+                  // The code and the title AS PRINTED: evidence of what was
+                  // read, so an abbreviated or wrong title stays visible.
+                  <>
+                    {/* Monospace, so codes line up in a column whatever their width. */}
+                    <span style={{ fontWeight: 600, display: "inline-block", minWidth: "10ch", marginInlineEnd: 8 }}>{r.code}</span>
+                    <span style={{ color: r.tone === "dim" ? undefined : "var(--text-2)" }}>{r.title}</span>
+                  </>
+                ) : r.raw ? (
+                  <span>{r.text}</span>
+                ) : (r.text ?? noteText(r.note))}
+              </span>
               {r.text != null && r.note && (
                 <span style={{
-                  flexShrink: 0, fontSize: 11, textAlign: "end",
+                  flexShrink: 0, width: "18ch", fontSize: 11, textAlign: "end",
                   color: r.tone === "left" ? "var(--warn-text, #b45309)" : "var(--text-4)",
                   fontWeight: r.tone === "left" ? 600 : 400,
                 }}>{noteText(r.note)}</span>

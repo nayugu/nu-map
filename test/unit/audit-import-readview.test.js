@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseAuditText } from "../../src/core/auditImport/auditParse.js";
 import { buildPlanFromAudit } from "../../src/core/auditImport/auditToPlan.js";
-import { readViewRows } from "../../src/core/auditImport/readView.js";
+import { readViewRows, tidy } from "../../src/core/auditImport/readView.js";
 import calendar from "../../src/adapters/northeastern/calendar.js";
 import { SAMPLE_PLAN_LINES } from "../helpers/syntheticPdf.js";
 
@@ -78,7 +78,9 @@ test("PRIVACY: the name and NUID never reach a row, and code-free unknown lines 
   const { rows } = readViewRows(r.report.lines);
   const dump = JSON.stringify(rows);
   assert.ok(!/JANE|EXAMPLE|001234567/.test(dump), "the student's identity reached the view");
-  assert.ok(rows.some(x => x.note?.key === "auditImport.withheld"));
+  const masked = rows.filter(x => x.note?.key === "auditImport.withheld").map(x => x.text);
+  // Seen and hidden, at a fixed width: the mask must not leak the value's length.
+  assert.deepEqual(masked, ["Student: ••••••", "StudentID: ••••••"]);
   // A line nothing classifies and that names no course might BE the name.
   const h = build(plan(["Identifies School Logo JANE Q EXAMPLE", "Some other line", "Fall  2027 (4.0 Hours)", "CS  3000 (4.0 Hours) A"]));
   const hv = readViewRows(h.report.lines).rows;
@@ -88,6 +90,23 @@ test("PRIVACY: the name and NUID never reach a row, and code-free unknown lines 
   assert.ok(!/JANE/.test(JSON.stringify(h.report.lines)), "a hidden line kept its text");
   const run = hv.find(x => x.note?.key === "auditImport.hidden");
   assert.deepEqual([run.text, run.note.vars.n], [null, 2], "consecutive hidden lines collapse into one count");
+});
+
+test("LOOK: the PDF's words without its print artifacts; courses as code + printed title, under their term", () => {
+  const { rows } = readViewRows(build(SAMPLE_PLAN_LINES).report.lines);
+  const heading = rows.filter(r => r.tone === "heading").map(r => r.text);
+  assert.ok(heading.includes("Fall 2026"), `term heading not tidied: ${heading}`);
+  assert.ok(heading.includes("Completed Courses"), "section heading keeps its words, loses the dash and colon");
+  const cs5180 = rows.find(r => r.code === "CS 5180");
+  // The title AS PRINTED, never the catalog's: a misreading must stay visible.
+  assert.equal(cs5180.title, "Renfrcmnt Lrning/Seq Decsn Mk");
+  assert.equal(cs5180.indent, true, "a course sits under its term");
+  assert.equal(rows.find(r => r.tone === "meta" && /Plan Name/.test(r.text)).indent, false, "header lines are not indented");
+  assert.equal(tidy("- CS  1800 (4.0 Hours)   Discrete"), "CS 1800 (4.0 Hours) Discrete");
+  assert.equal(tidy("- Summer Session B 2027 (4.0 Hours) ", { heading: true }), "Summer Session B 2027");
+  // A line we could not read keeps its RAW text: tidying it would be editing evidence.
+  const raw = readViewRows([{ line: 1, kind: "unread", text: "-  CS 4100   weird" }]).rows[0];
+  assert.deepEqual([raw.text, raw.raw], ["-  CS 4100   weird", true]);
 });
 
 test("HOSTILE: a line kind or a course fate the view does not know is shown as left out, never dropped", () => {

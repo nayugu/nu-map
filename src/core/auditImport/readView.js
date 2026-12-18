@@ -19,16 +19,34 @@
 // ═══════════════════════════════════════════════════════════════════
 
 /**
+ * The PDF's own words, not its typography: list dashes, doubled spaces and a
+ * heading's "(8.0 Hours)" are print artifacts and say nothing to check.
+ */
+export function tidy(text, { heading = false } = {}) {
+  let s = String(text ?? "").replace(/^[\s\-–—•*]+/, "").replace(/\s+/g, " ").trim();
+  if (heading) s = s.replace(/\s*\(\s*[\d.]+\s*Hours?\s*\)\s*$/i, "").replace(/\s*:\s*$/, "");
+  return s;
+}
+
+/**
  * @param {object[]} lines  `buildPlanFromAudit(...).report.lines`
  * @returns {{rows: {tone: 'ok'|'left'|'dim'|'heading'|'meta', text: string|null,
+ *                   code?: string, title?: string|null, raw?: boolean, indent: boolean,
  *                   note: null | {key: string, vars?: object} | {term: {season: string, year: number}}}[],
  *            left: number}}
+ *
+ * A course row carries the code and the title AS PRINTED (never the catalog's):
+ * the view is evidence of what was read, so a misreading must stay visible
+ * rather than be dressed up as our own course. A line we could NOT read keeps
+ * its raw text (`raw`), because that is the only honest way to show it.
  */
 export function readViewRows(lines) {
   const rows = [];
   let hidden = 0;
+  let inSection = false;   // rows under a heading are indented beneath it
+  const push = (row) => rows.push({ indent: inSection && row.tone !== "heading", ...row });
   const flush = () => {
-    if (hidden) rows.push({ tone: "dim", text: null, note: { key: "auditImport.hidden", vars: { n: hidden } } });
+    if (hidden) push({ tone: "dim", text: null, note: { key: "auditImport.hidden", vars: { n: hidden } } });
     hidden = 0;
   };
   const note = (key) => ({ key });
@@ -37,17 +55,19 @@ export function readViewRows(lines) {
     if (l.kind === "hidden") { hidden++; continue; }
     flush();
     switch (l.kind) {
-      case "heading":  rows.push({ tone: "heading", text: l.text, note: null }); break;
-      case "header":   rows.push({ tone: "meta", text: l.text, note: null }); break;
-      case "withheld": rows.push({ tone: "meta", text: l.text, note: note("auditImport.withheld") }); break;
-      case "title":    rows.push({ tone: "dim", text: l.text, note: null }); break;
-      case "repeat":   rows.push({ tone: "dim", text: l.text, note: note("auditImport.to.duplicate") }); break;
-      case "skipped":  rows.push({ tone: "dim", text: l.text, note: note("auditImport.to.skipped") }); break;
-      case "unread":   rows.push({ tone: "left", text: l.text, note: note("auditImport.to.unread") }); break;
-      case "course":   rows.push(courseRow(l)); break;
+      case "heading":  inSection = true; push({ tone: "heading", text: tidy(l.text, { heading: true }), note: null }); break;
+      case "header":   push({ tone: "meta", text: tidy(l.text), note: null }); break;
+      // Masked in place: "Student: ••••••" says the line was SEEN and hidden.
+      // Always six dots, so not even the length of the name or ID shows.
+      case "withheld": push({ tone: "meta", text: `${tidy(l.text)} ••••••`, note: note("auditImport.withheld") }); break;
+      case "title":    push({ tone: "dim", text: tidy(l.text), note: null }); break;
+      case "repeat":   push({ tone: "dim", text: tidy(l.text), note: note("auditImport.to.duplicate") }); break;
+      case "skipped":  push({ tone: "dim", text: tidy(l.text), note: note("auditImport.to.skipped") }); break;
+      case "unread":   push({ tone: "left", text: l.text, raw: true, note: note("auditImport.to.unread") }); break;
+      case "course":   push(courseRow(l)); break;
       // A kind this view has never heard of is shown, never dropped: the
       // whole point of the view is that every line is accounted for.
-      default:         rows.push({ tone: "left", text: l.text ?? null, note: note("auditImport.to.unread") });
+      default:         push({ tone: "left", text: l.text ?? null, raw: true, note: note("auditImport.to.unread") });
     }
   }
   flush();
@@ -55,13 +75,14 @@ export function readViewRows(lines) {
 }
 
 function courseRow(l) {
+  const base = l.code ? { text: tidy(l.text), code: l.code, title: l.title ?? null } : { text: l.text, raw: true };
   switch (l.to) {
-    case "term":      return { tone: "ok", text: l.text, note: { term: { season: l.season, year: l.year } } };
-    case "incoming":  return { tone: "ok", text: l.text, note: { key: "claude.sem.incoming" } };
-    case "coop":      return { tone: "dim", text: l.text, note: { key: "auditImport.to.coop" } };
-    case "duplicate": return { tone: "dim", text: l.text, note: { key: "auditImport.to.duplicate" } };
-    case "unknown":   return { tone: "left", text: l.text, note: { key: "auditImport.to.unknown" } };
+    case "term":      return { ...base, tone: "ok", note: { term: { season: l.season, year: l.year } } };
+    case "incoming":  return { ...base, tone: "ok", note: { key: "claude.sem.incoming" } };
+    case "coop":      return { ...base, tone: "dim", note: { key: "auditImport.to.coop" } };
+    case "duplicate": return { ...base, tone: "dim", note: { key: "auditImport.to.duplicate" } };
+    case "unknown":   return { ...base, tone: "left", note: { key: "auditImport.to.unknown" } };
     // "missing" (the mapper never decided) and anything unforeseen: left out.
-    default:          return { tone: "left", text: l.text, note: { key: "auditImport.to.unread" } };
+    default:          return { ...base, tone: "left", note: { key: "auditImport.to.unread" } };
   }
 }

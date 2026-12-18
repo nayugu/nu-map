@@ -86,6 +86,22 @@ describe("audit import · a plan PDF becomes a plan", () => {
     await page.getByText("New plan from degree audit").waitFor({ timeout: 15_000 });
     const summary = page.getByText(/courses from your degree audit will be added/);
     await summary.waitFor({ timeout: 15_000 });
+
+    // "Show the PDF as read": every line, with where it went. It sits above
+    // New Plan, and Escape closes only IT.
+    await page.getByRole("button", { name: "Show the PDF as read" }).click();
+    const view = page.getByRole("dialog", { name: "Your PDF, as read" });
+    await view.waitFor({ timeout: 5_000 });
+    const row = view.getByRole("listitem").filter({ hasText: "5180" });
+    assert.match(await row.innerText(), /Summer B 2027/, "a course line does not say where it went");
+    const coop = view.getByRole("listitem").filter({ hasText: "COOP 3945" });
+    assert.match(await coop.innerText(), /Co-op, not added/);
+    assert.ok(!/JANE|EXAMPLE|001234567/.test(await view.innerText()), "the view shows the student's identity");
+    assert.equal(await view.locator('[data-tone="left"]').count(), 0, "the sample has nothing left out");
+    await page.keyboard.press("Escape");
+    await view.waitFor({ state: "detached", timeout: 5_000 });
+    assert.ok(await summary.isVisible(), "Escape on the view closed New Plan too");
+
     await page.getByRole("button", { name: "Create plan" }).click();
     await summary.waitFor({ state: "detached", timeout: 15_000 });
 
