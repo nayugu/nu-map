@@ -1270,6 +1270,7 @@ export const strings = {
   "header.io.export.json":        "Save JSON",
   "header.io.import.json.title":  "Load plan",
   "header.io.import.json":        "Load JSON",
+  "header.io.import.audit":       "Load Registrar audit PDF",
   "info.catalog.link":            "Catalog ↗",
   "info.ratemyhusky.link":        "RateMyHusky ↗",
   "info.ratemyhusky.title":       "Course ratings & reviews on RateMyHusky",
@@ -1319,6 +1320,7 @@ export const strings = {
   "tip.sticky.dates": "Courses stay pinned to their term, so a class in Fall 2026 stays in Fall 2026 even if your cohort moves.",
   "tip.export.json": "Click to download your whole plan as a .json file, to back up or move to another device. Grades are included unless “Keep grades private” is on. Reopen it later with Load JSON.",
   "tip.import.json": "Click to open a .json file saved with Save JSON. It always loads as a new plan alongside your current ones, even one with the same name, so nothing you have is replaced.",
+  "tip.import.audit": "The plan PDF you download from the Registrar’s degree audit (uAchieve). You review it first, then it becomes a new plan. Read only in your browser, never uploaded.",
 
   // ── Claude integration (settings, dot, pairing modal, proposal card) ──
   "claude.oauth.title": "Claude is requesting access",

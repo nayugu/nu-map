@@ -33,6 +33,7 @@ import { generateQr } from "../core/qrEncode.js";
 import { getHashCodeParam, buildCodeUrl } from "../core/planShare.js";
 import { CODE_LENGTH, filterCodeInput } from "../core/shareCrypto.js";
 import MaintenanceNotice from "./MaintenanceNotice.jsx";
+import AuditImportSheet from "./AuditImportSheet.jsx";
 
 // Measured header-row width (logical px) below which the labeled buttons fold
 // to icon-only. Above it, labeled buttons wrap into two stacked groups
@@ -463,6 +464,7 @@ export default function Header() {
   const [showClaudeConnect, setShowClaudeConnect] = useState(false);
   const [showPlanMenu, setShowPlanMenu] = useState(false);
   const [showIO, setShowIO] = useState(false);
+  const [auditFiles, setAuditFiles] = useState(null);   // degree audit PDFs under review
 
   // Header dropdowns are XOR — opening any tab closes whichever other one is
   // open, so at most one header popover is visible at a time.
@@ -1845,6 +1847,23 @@ export default function Header() {
                   {t("header.io.import.json")}
               </button>
               </HoverTip>
+              {/* A degree audit plan PDF from uAchieve. The review sheet asks
+                  its questions before anything is written, and it creates a
+                  NEW plan rather than overwriting this one. */}
+              <input type="file" id="audit-import-input" accept="application/pdf,.pdf" multiple style={{ display: "none" }}
+                onChange={e => {
+                  const files = [...(e.target.files ?? [])];
+                  e.target.value = "";
+                  if (files.length) { setShowIO(false); setAuditFiles(files); }
+                }} />
+              <HoverTip tip={t("tip.import.audit")} placement="side">
+              <button className="hdr-btn-dd" onClick={() => document.getElementById("audit-import-input").click()}
+                style={{ width: "100%", textAlign: "center", fontSize: 10, fontWeight: 700, cursor: "pointer",
+                  background: "var(--bg-surface)", padding: "4px 8px", borderRadius: 5,
+                  border: "1px solid var(--border-2)", color: "var(--text-4)" }}>
+                  {t("header.io.import.audit")}
+              </button>
+              </HoverTip>
               </div>
               {/* The QR closes the panel out, below every group, because it
                   is the one thing here aimed at a second device rather than
@@ -2429,6 +2448,9 @@ export default function Header() {
           }}>✕</button>
         </div>
       )}
+      {/* Outside the I/O dropdown: that panel is its own stacking context,
+          and the sheet has to cover the whole app. */}
+      {auditFiles && <AuditImportSheet files={auditFiles} onClose={() => setAuditFiles(null)} />}
     </>
   );
 }
