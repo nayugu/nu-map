@@ -113,7 +113,7 @@ export function AuditImportSummary({ result, showPrograms = false, onRemove = nu
   // Grouped by SPACE, not by boxes: tight inside a group, a clear gap between
   // groups, one hairline above the footer. Every block used to carry the same
   // weight and spacing, so five stacked lines read as one wall.
-  const group = { marginTop: 10 };
+  const group = { marginTop: 12 };
   // No "add it by hand" hints: the headline says what happened and the
   // remedy is obvious, so the hints only repeated it.
   return (
