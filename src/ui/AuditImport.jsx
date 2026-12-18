@@ -110,9 +110,15 @@ export function AuditImportSummary({ result, showPrograms = false, onRemove = nu
       .then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })
       .catch(() => {});
   };
+  // Grouped by SPACE, not by boxes: tight inside a group, a clear gap between
+  // groups, one hairline above the footer. Every block used to carry the same
+  // weight and spacing, so five stacked lines read as one wall.
+  const group = { marginTop: 10 };
+  // No "add it by hand" hints: the headline says what happened and the
+  // remedy is obvious, so the hints only repeated it.
   return (
     <div style={{
-      fontSize: size, lineHeight: 1.5, padding: "8px 10px", borderRadius: 7,
+      fontSize: size, lineHeight: 1.45, padding: "9px 12px", borderRadius: 7,
       border: "1px solid var(--border-2)", background: "var(--bg-surface-2)", color: "var(--text-2)",
     }}>
       <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
@@ -129,24 +135,25 @@ export function AuditImportSummary({ result, showPrograms = false, onRemove = nu
         </div>
       )}
       {missing.length > 0 && (
-        <div style={{ marginTop: 5 }}>
-          {/* A short headline that fits on one line beside Copy list, and the
-              instruction underneath it: as one sentence it wrapped around the
-              button. */}
+        <div style={group}>
+          {/* A short headline that fits on one line beside Copy list: as a
+              sentence with its instruction it wrapped around the button. */}
           <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
             <span style={{ flex: 1, fontWeight: 600, color: "var(--warn-text, #b45309)" }}>
               {t(missing.length === 1 ? "auditImport.unknown.one" : "auditImport.unknown", { n: missing.length })}
             </span>
             <button onClick={copy} title={t("auditImport.copyTip")} style={{ ...linkBtn(size), whiteSpace: "nowrap" }}>{t(copied ? "auditImport.copied" : "auditImport.copy")}</button>
           </div>
-          <div style={{ color: "var(--text-3)" }}>{t("auditImport.unknownHint")}</div>
           {/* One per line, and capped at about six lines: the panel this sits in
               is narrow, and a long list must scroll inside it rather than push
-              the Create button off the screen. */}
+              the Create button off the screen. Drawn as the read view's
+              problem band (amber, left stripe), so a problem looks the same
+              wherever it appears. */}
           <div role="list" tabIndex={0} style={{
-            fontFamily: MONO, color: "var(--text-2)", marginTop: 3,
+            fontFamily: MONO, color: "var(--text-1)", marginTop: 5,
             maxHeight: "9em", overflowY: "auto", overscrollBehavior: "contain",
-            padding: "3px 6px", borderRadius: 5, border: "1px solid var(--border-2)", background: "var(--bg-surface)",
+            padding: "4px 8px 4px 11px", borderRadius: "0 5px 5px 0",
+            background: TONE.left.background, boxShadow: TONE.left.boxShadow,
           }}>
             {missing.map((m, i) => (
               <div key={i} role="listitem" style={{ display: "flex", gap: 10, alignItems: "baseline" }}>
@@ -156,7 +163,7 @@ export function AuditImportSummary({ result, showPrograms = false, onRemove = nu
                     read view shows it whole. "…" rather than a fade, because a
                     fade can pass for the text really ending there. */}
                 <span title={m.text} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{m.text}</span>
-                <span style={{ flexShrink: 0, fontFamily: "'Inter', system-ui, sans-serif", fontSize: "0.85em", color: "var(--text-4)" }}>{t(m.why)}</span>
+                <span style={{ flexShrink: 0, fontFamily: "'Inter', system-ui, sans-serif", fontSize: "0.85em", color: "var(--text-3)" }}>{t(m.why)}</span>
               </div>
             ))}
           </div>
@@ -165,12 +172,28 @@ export function AuditImportSummary({ result, showPrograms = false, onRemove = nu
       {/* Planned again after they were completed. Not a problem, a decision we
           made for the student, so it is stated plainly rather than in amber;
           but stated, because a real retake looks the same in the PDF. */}
+      {/* Same order as the problem group (headline, then list) so the two
+          read as one design, but with no band and no amber: this is a decision
+          we made for the student, not a problem. Codes are short, so they FLOW
+          rather than stack one per row, and the list scrolls past about four
+          lines, so thirty of them cannot push Create away. */}
       {alreadyCompleted?.length > 0 && (
-        <div style={{ marginTop: 5, color: "var(--text-3)" }}>
-          {t("auditImport.alreadyDone", { codes: alreadyCompleted.join(", ") })}
+        <div style={group}>
+          <div style={{ fontWeight: 600, color: "var(--text-2)" }}>
+            {t(alreadyCompleted.length === 1 ? "auditImport.alreadyDone.one" : "auditImport.alreadyDone", { n: alreadyCompleted.length })}
+          </div>
+          <div role="list" tabIndex={0} style={{
+            display: "flex", flexWrap: "wrap", columnGap: "2ch", rowGap: 0,
+            fontFamily: MONO, color: "var(--text-2)", marginTop: 4,
+            maxHeight: "5.8em", overflowY: "auto", overscrollBehavior: "contain",
+          }}>
+            {alreadyCompleted.map(code => (
+              <span key={code} role="listitem" style={{ whiteSpace: "nowrap" }}>{code}</span>
+            ))}
+          </div>
         </div>
       )}
-      <div style={{ marginTop: 5 }}>
+      <div style={{ marginTop: 10, paddingTop: 7, borderTop: "1px solid var(--border-2)" }}>
         <button onClick={() => setViewing(true)} style={linkBtn(size)}>{t("auditImport.showRead")}</button>
       </div>
       {viewing && <AuditReadView result={result} onClose={() => setViewing(false)} />}
