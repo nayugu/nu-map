@@ -302,6 +302,10 @@ export function buildPlanFromAudit(record, {
       // Lines that look like a course (a code and its hours) but did not parse:
       // a code that could not be read is still a code the student should see.
       unread: (record.unread ?? []).map(u => u.text),
+      // Course-list entries with hours but no code ("NO AP CREDIT (0.0 Hours)").
+      // Usually nothing, but the same shape could be real credit, so they are
+      // listed with the rest, never dropped quietly.
+      noCode: (record.ignored ?? []).filter(i => i.reason === "no-course-code").map(i => i.text),
       entry,
       grad,
       programs: [...majors, ...minors],

@@ -97,7 +97,11 @@ describe("audit import · a plan PDF becomes a plan", () => {
     const coop = view.getByRole("listitem").filter({ hasText: "COOP 3945" });
     assert.match(await coop.innerText(), /Co-op, not added/);
     assert.ok(!/JANE|EXAMPLE|001234567/.test(await view.innerText()), "the view shows the student's identity");
-    assert.equal(await view.locator('[data-tone="left"]').count(), 0, "the sample has nothing left out");
+    // The sample's one problem line: a course-list entry with no code. It must
+    // stand out, not sit dimmed among the lines that are fine.
+    const left = view.locator('[data-tone="left"]');
+    assert.equal(await left.count(), 1, "only the no-code entry should be highlighted");
+    assert.match(await left.innerText(), /NO AP CREDIT[\s\S]*No course code/);
     await page.keyboard.press("Escape");
     await view.waitFor({ state: "detached", timeout: 5_000 });
     assert.ok(await summary.isVisible(), "Escape on the view closed New Plan too");

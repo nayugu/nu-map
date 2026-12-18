@@ -46,7 +46,7 @@ export function readViewRows(lines) {
   let inSection = false;   // rows under a heading are indented beneath it
   const push = (row) => rows.push({ indent: inSection && row.tone !== "heading", ...row });
   const flush = () => {
-    if (hidden) push({ tone: "dim", text: null, note: { key: "auditImport.hidden", vars: { n: hidden } } });
+    if (hidden) push({ tone: "dim", text: null, note: { key: hidden === 1 ? "auditImport.hidden.one" : "auditImport.hidden", vars: { n: hidden } } });
     hidden = 0;
   };
   const note = (key) => ({ key });
@@ -62,7 +62,10 @@ export function readViewRows(lines) {
       case "withheld": push({ tone: "meta", text: `${tidy(l.text)} ••••••`, note: note("auditImport.withheld") }); break;
       case "title":    push({ tone: "dim", text: tidy(l.text), note: null }); break;
       case "repeat":   push({ tone: "dim", text: tidy(l.text), note: note("auditImport.to.duplicate") }); break;
-      case "skipped":  push({ tone: "dim", text: tidy(l.text), note: note("auditImport.to.skipped") }); break;
+      // In a course list, with hours, but no code: usually "NO AP CREDIT (0.0
+      // Hours)", but the same shape could carry real credit we cannot place,
+      // so it is shown as a problem, never quietly dimmed.
+      case "skipped":  push({ tone: "left", text: l.text, raw: true, note: note("auditImport.to.skipped") }); break;
       case "unread":   push({ tone: "left", text: l.text, raw: true, note: note("auditImport.to.unread") }); break;
       case "course":   push(courseRow(l)); break;
       // A kind this view has never heard of is shown, never dropped: the

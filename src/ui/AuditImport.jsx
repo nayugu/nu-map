@@ -95,13 +95,14 @@ export function AuditImportSummary({ result, showPrograms = false, onRemove = nu
   const [viewing, setViewing] = useState(false);
   const [copied, setCopied] = useState(false);
   if (!result) return null;
-  const { courses, unknownCodes, alreadyCompleted, unread, programs } = result.report;
+  const { courses, unknownCodes, alreadyCompleted, unread, noCode, programs } = result.report;
   // Each with WHY, in the read view's own words, because the fix differs: a
   // code we do not know (a typo, or a course older than our catalog) versus a
   // line we could not read at all.
   const missing = [
     ...unknownCodes.map(text => ({ text, why: "auditImport.to.unknown" })),
     ...unread.map(text => ({ text, why: "auditImport.to.unread" })),
+    ...(noCode ?? []).map(text => ({ text, why: "auditImport.to.skipped" })),
   ];
   const matched = programs.filter(p => p.match).map(p => p.match.name);
   const copy = () => {
@@ -228,7 +229,7 @@ export function AuditReadView({ result, onClose }) {
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: 15, fontWeight: 700, color: "var(--text-1)" }}>{t("auditImport.readTitle")}</div>
             <div style={{ fontSize: 12, color: "var(--text-3)", marginTop: 3 }}>
-              {left ? t("auditImport.readHelpLeft", { n: left }) : t("auditImport.readHelp")}
+              {left ? t(left === 1 ? "auditImport.readHelpLeft.one" : "auditImport.readHelpLeft", { n: left }) : t("auditImport.readHelp")}
             </div>
           </div>
           <button ref={closeRef} onClick={onClose} style={{

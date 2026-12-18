@@ -66,6 +66,19 @@ test("what did NOT reach the plan: unknown codes highlighted; co-ops and repeats
   assert.equal(tone("COOP3945"), "dim");
 });
 
+test("a course-list entry with hours but no code is a PROBLEM: highlighted, and listed in the summary", () => {
+  // Usually "NO AP CREDIT (0.0 Hours)", but the same shape could be real credit.
+  const r = build(plan(["Completed Courses:", "NO AP CREDIT (0.0 Hours) No description",
+    "TRANSFER ELECTIVE (4.0 Hours) Unmatched", "CS  1800 (4.0 Hours) Discrete"]));
+  assert.deepEqual(r.report.noCode, ["NO AP CREDIT (0.0 Hours) No description", "TRANSFER ELECTIVE (4.0 Hours) Unmatched"]);
+  const { rows, left } = readViewRows(r.report.lines);
+  assert.equal(left, 2);
+  for (const s of ["NO AP CREDIT", "TRANSFER ELECTIVE"]) {
+    const row = rows.find(x => x.text?.includes(s));
+    assert.deepEqual([row.tone, row.note], ["left", { key: "auditImport.to.skipped" }], s);
+  }
+});
+
 test("a course planned again after it was completed is dimmed as Already completed, not highlighted", () => {
   const r = build(plan(["Completed Courses:", "MATH2331 (0.0 Hours) Linear Algebra",
     "-----------", "Fall  2027 (4.0 Hours)", "MATH2331 (4.0 Hours) Linear Algebra"]));
