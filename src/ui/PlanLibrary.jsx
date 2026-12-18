@@ -17,6 +17,7 @@ import { useInstitution } from "../context/InstitutionContext.jsx";
 import PlanTree, { FolderIcon } from "./PlanTree.jsx";
 import ContextMenu, { useLongPress } from "./ContextMenu.jsx";
 import AuditImportSheet from "./AuditImportSheet.jsx";
+import HoverTip from "./InfoTip.jsx";
 import {
   flattenTree, buildSearchIndex, matchIds, moveTargets, planMove,
   topmostNodes, normalizeSearchText, MAX_DEPTH, SORT_MODES,
@@ -1064,10 +1065,14 @@ export default function PlanLibrary() {
               goes up into the app" — and this is the one pair of controls an
               advisor reaches for by name. The title beside them is the flex
               item that shrinks, so the labels survive on a narrow phone. */}
-          <button onClick={() => fileRef.current?.click()} style={iconBtn}
-            title={t("folders.io.importTitle")}>
-            {t("folders.io.import")}
-          </button>
+          {/* The tip lists every kind of file Import accepts (readOneImport,
+              plus the PDF route above), one per line. */}
+          <HoverTip tip={<span style={{ whiteSpace: "pre-line" }}>{t("folders.io.importTitle")}</span>}
+            width={280} display="inline-block" style={{ flexShrink: 0 }}>
+            <button onClick={() => fileRef.current?.click()} style={iconBtn}>
+              {t("folders.io.import")}
+            </button>
+          </HoverTip>
           {/* No Export button up here. Import belongs in the header because
               there is nothing to select before importing; Export always acts
               on something, so it lives on the selection footer where the
