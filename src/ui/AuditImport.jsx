@@ -125,7 +125,7 @@ export function AuditImportSummary({ result, showPrograms = false, onRemove = nu
         <div style={{ marginTop: 5 }}>
           <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
             <span style={{ flex: 1, color: "var(--warn-text, #b45309)" }}>{t("auditImport.unknown", { n: missing.length })}</span>
-            <button onClick={copy} style={linkBtn(size)}>{t(copied ? "auditImport.copied" : "auditImport.copy")}</button>
+            <button onClick={copy} title={t("auditImport.copyTip")} style={linkBtn(size)}>{t(copied ? "auditImport.copied" : "auditImport.copy")}</button>
           </div>
           {/* One per line, and capped at about six lines: the panel this sits in
               is narrow, and a long list must scroll inside it rather than push
