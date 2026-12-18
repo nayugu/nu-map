@@ -90,7 +90,7 @@ An audit carries the student's **name and NUID**. Three rules:
    was stored.
 3. **No real audit enters the repo.** Every fixture is synthetic
    (`test/helpers/syntheticPdf.js`, student "JANE Q EXAMPLE"). The one real
-   sample we hold is gitignored (`/view-plan*.pdf`, `/.private/`) and must stay
+   sample we hold is gitignored (`/view-plan*.pdf`, `/private/`) and must stay
    that way.
 
 ## Why a hand-rolled PDF reader, not pdf.js

@@ -27,7 +27,9 @@ test-results/
 .cache/
 
 # Degree audit plan PDFs carry a student's name and NUID. Real ones are used
-# as local-only fixtures for the uAchieve importer and must never be committed;
-# the committed fixtures under test/ are synthetic.
+# as local-only fixtures for the degree audit importer and must never be
+# committed; the committed fixtures under test/ are synthetic. private/ is not a
+# dot-folder so it shows in Finder for picking test PDFs in the app.
 /view-plan*.pdf
+/private/
 /.private/
