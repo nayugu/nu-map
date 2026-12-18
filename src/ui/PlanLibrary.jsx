@@ -16,7 +16,7 @@ import { useLanguage }    from "../context/LanguageContext.jsx";
 import { useInstitution } from "../context/InstitutionContext.jsx";
 import PlanTree, { FolderIcon } from "./PlanTree.jsx";
 import ContextMenu, { useLongPress } from "./ContextMenu.jsx";
-import AuditImportSheet from "./AuditImportSheet.jsx";
+import { readAuditFiles, isAuditPdf } from "./AuditImport.jsx";
 import HoverTip from "./InfoTip.jsx";
 import {
   flattenTree, buildSearchIndex, matchIds, moveTargets, planMove,
@@ -26,6 +26,28 @@ import {
 /** Spring-loaded folders: hover a closed folder mid-drag and it opens. */
 const SPRING_MS = 700;
 const TYPEAHEAD_MS = 700;
+
+/**
+ * A tip written as an intro line plus "• " lines, drawn as a real list: each
+ * item gets a hanging indent so a wrapped line sits under its text, not under
+ * the dot. The locale strings stay plain text with "\n• ", so translators
+ * never see markup; a string with no bullets renders as plain lines.
+ */
+function BulletTip({ text }) {
+  const lines = String(text).split("\n");
+  const intro = lines.filter(l => !l.startsWith("•"));
+  const items = lines.filter(l => l.startsWith("•")).map(l => l.replace(/^•\s*/, ""));
+  return (
+    <span style={{ display: "block" }}>
+      {intro.map((l, i) => <span key={i} style={{ display: "block" }}>{l}</span>)}
+      {items.length > 0 && (
+        <ul style={{ margin: "6px 0 0", paddingInlineStart: 16, listStyle: "disc" }}>
+          {items.map((l, i) => <li key={i} style={{ marginTop: i ? 5 : 0 }}>{l}</li>)}
+        </ul>
+      )}
+    </span>
+  );
+}
 
 /**
  * Undo / redo, as a curved arrow doubling back on itself. Mirrored for redo so
@@ -100,7 +122,7 @@ export default function PlanLibrary() {
     moveNodesTo, deleteNodes, previewDelete,
     trashedPlans, restorePlanFromTrash, TRASH_TTL_DAYS,
     pushFolderHistory, undoFolders, redoFolders, folderCanUndo, folderCanRedo,
-    setShowNewPlanModal, setNewPlanFolderId,
+    setShowNewPlanModal, setNewPlanFolderId, setNewPlanAudit,
     isPhone,
   } = usePlanner();
   const { t, locale } = useLanguage();
@@ -127,7 +149,6 @@ export default function PlanLibrary() {
   const setNotice = (msg, bad = true) => { setNoticeRaw(msg); setNoticeBad(bad); };
   const [drag, setDrag]             = useState(null);   // { ids }
   const [showTrash, setShowTrash]   = useState(false);  // recently-deleted sheet
-  const [auditFiles, setAuditFiles] = useState(null);   // degree audit PDFs under review
   // Reordering is only offered under manual sort: name and recency derive
   // position from the records, so a stored order would be invisible there.
   const manualOrder = folderSort === "manual";
@@ -432,13 +453,22 @@ export default function PlanLibrary() {
 
   const doImport = async (allFiles) => {
     if (!allFiles?.length) return;
-    // A PDF is a degree audit plan, never a library file: it goes to the
-    // review sheet, which asks its questions before anything is written.
-    const isPdf = f => /\.pdf$/i.test(f.name) || f.type === "application/pdf";
-    const pdfs = allFiles.filter(isPdf);
-    const files = allFiles.filter(f => !isPdf(f));
-    if (pdfs.length) setAuditFiles(pdfs);
-    if (!files.length) return;
+    // A PDF is a degree audit plan, never a library file: it is read here and
+    // handed to the New Plan form, which prefills from it. Library files in
+    // the same selection are imported first, as usual.
+    const pdfs = allFiles.filter(isAuditPdf);
+    const files = allFiles.filter(f => !isAuditPdf(f));
+    if (files.length) await importFiles(files);
+    if (!pdfs.length) return;
+    const audit = await readAuditFiles(pdfs);
+    if (!audit.ok) { setNotice(t(audit.errorKey)); return; }
+    // The library steps aside for the form exactly as it does for "+ New plan".
+    setNewPlanAudit(audit.record);
+    setShowNewPlanModal(true);
+    close();
+  };
+
+  const importFiles = async (files) => {
     const res = await importLibraryFiles(files, t("folders.io.importedFolder", {
       date: new Date().toISOString().slice(0, 10),
     }));
@@ -1067,8 +1097,8 @@ export default function PlanLibrary() {
               item that shrinks, so the labels survive on a narrow phone. */}
           {/* The tip lists every kind of file Import accepts (readOneImport,
               plus the PDF route above), one per line. */}
-          <HoverTip tip={<span style={{ whiteSpace: "pre-line" }}>{t("folders.io.importTitle")}</span>}
-            width={280} display="inline-block" style={{ flexShrink: 0 }}>
+          <HoverTip tip={<BulletTip text={t("folders.io.importTitle")} />}
+            width={300} display="inline-block" style={{ flexShrink: 0 }}>
             <button onClick={() => fileRef.current?.click()} style={iconBtn}>
               {t("folders.io.import")}
             </button>
@@ -1445,7 +1475,6 @@ export default function PlanLibrary() {
           folders to hold one plan invents structure nobody asked for. ⌘Z is
           the way back to the exact spot; this is the way back after a reload,
           when the undo history is gone. */}
-      {auditFiles && <AuditImportSheet files={auditFiles} onClose={() => setAuditFiles(null)} />}
       {showTrash && (
         <div
           onClick={e => { e.stopPropagation(); setShowTrash(false); }}

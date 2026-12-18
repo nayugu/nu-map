@@ -1,47 +1,30 @@
 // ═══════════════════════════════════════════════════════════════════
 // AUDIT RECORD → PLAN  (pure — no React, no I/O)
 //
-// Turns what a degree audit document SAYS (auditParse.js) into a plan slot the
-// app can open, plus a REPORT of every decision taken on the way. The review
-// screen draws the report; nothing is written until the student confirms it.
+// Turns what a degree audit document SAYS (auditParse.js) into a plan slot.
+// This imports COURSES, and only courses: it does not second-guess the
+// student's plan. A course the audit lists is placed where the audit puts it,
+// and the student knows what they are doing with it.
 //
-// ## The rule that governs every decision here
+// Four rules, all of them about reading rather than judging:
 //
-// A plan placement is not neutral. A course placed in a term that has already
-// begun is read by the planner as TAKEN — it counts toward requirements,
-// unlocks prerequisites, earns credit. So importing the wrong thing into the
-// past is not "a slightly untidy plan", it is the app telling a student they
-// have completed a course they never sat. Every rule below picks the side
-// where the worst outcome is a course the student has to add back by hand:
-//
-//   • A PLANNED course in a term that had begun by the document's print date,
-//     and that the student's record does not show, is LEFT OUT. The real plan
-//     we hold has six of these (Spring 2026: CS 2800, ARTD 2360, …) — the
-//     planner keeps stale plans, so this is the common case, not an edge.
-//   • A planned course the record already shows taken is NOT planned again
-//     unless the catalog says it repeats. The same real plan carries four such
-//     leftovers (CS 3100, CS 3101, MATH 2331/2341 completed in 2026 and still
-//     planned for Fall 2027). The student can keep them with one switch.
-//   • A completed course whose term the document does not state goes to
-//     Incoming Credit — counted, ahead of every term, but visibly NOT placed
-//     in a term we made up. The plan export prints its "Completed Courses"
-//     with no terms at all; the audit page has them, and is used when given.
-//   • A code the catalog does not hold is never swapped for a look-alike: its
-//     title may SUGGEST candidates, and only the student can accept one.
-//
-// Nothing is dropped silently: every course of the document is either placed
-// or appears in `report.items` with the reason.
+//   • A course is identified by its CODE, never its title. Titles are
+//     Banner's 30-character short forms and vary; codes are exact. A code the
+//     catalog does not hold is listed in `report.unknownCodes` and left out —
+//     never swapped for a look-alike.
+//   • A course whose term the document states is placed in that term. One it
+//     does not (the plan export's undated "Completed Courses", transfer
+//     credit) goes to Incoming Credit.
+//   • Co-ops are not placed. The document marks the term a co-op starts and
+//     not how long it runs, so placing one would mean inventing its length.
+//   • Programs are matched to whatever the audit names.
 // ═══════════════════════════════════════════════════════════════════
 
 import { courseIdOf, gradeKind } from "./auditParse.js";
-import { abbrevMatch, rankByTitle } from "./abbrevMatch.js";
 import { GRADE_SYMBOLS } from "../gradeSystem.js";
 import { buildCohortSemesters, cohortTermChoices } from "../semGrid.js";
 
 const INCOMING = "incoming";
-
-/** Months → the term a co-op of that length must start in (NU rules live in specialTerms). */
-const FULL = new Set(["fall", "spring"]);
 
 /**
  * @param {import('./auditParse.js').AuditRecord} record
@@ -49,24 +32,30 @@ const FULL = new Set(["fall", "spring"]);
  * @param {Record<string, object>} ctx.courseMap   id → normalized course
  * @param {import('../../ports/ICalendar.js').ICalendar} ctx.calendar
  * @param {{name: string, path: string, kind: 'major'|'minor', studentType?: string}[]} [ctx.programs]
- * @param {object} [ctx.options]
- * @param {{sem: string, year: number}|null} [ctx.options.entry]  the student's own answer
- * @param {boolean} [ctx.options.keepPlannedRepeats]
- * @param {Record<string, string>} [ctx.options.accept]  printed code key → course id the student accepted
- * @param {Record<string, string|null>} [ctx.options.programChoice]  raw program text → chosen path ('' = none)
- * @param {Date|string} [ctx.options.asOf]  overrides the print date (tests)
+ * @param {Date|string} [ctx.asOf]  overrides the print date (tests)
+ * @param {{sem: string, year: number}} [ctx.entry]  the student's cohort, when they have set it
+ * @param {{sem: string, year: number}} [ctx.grad]
+ * @returns {{data: object, name: string|null, studentType: string,
+ *            report: {courses: number, unknownCodes: string[], unread: string[],
+ *                     entry: {sem: string, year: number}, grad: {sem: string, year: number},
+ *                     programs: object[]}}}
  */
-export function buildPlanFromAudit(record, { courseMap = {}, calendar, programs = [], options = {} } = {}) {
-  const items = [];
-  const note = (kind, fields = {}) => items.push({ kind, ...fields });
+export function buildPlanFromAudit(record, {
+  courseMap = {}, calendar, programs = [], asOf: asOfOpt, entry: entryOpt = null, grad: gradOpt = null,
+} = {}) {
   const types = calendar.getSemesterTypes();
   const typeById = new Map(types.map(t => [t.id, t]));
   const semIdOf = (season, year) => {
     const t = typeById.get(season);
     return t ? `${t.idPrefix ?? t.id}${year}` : null;
   };
+  const ord = (season, year) => year * 100 + parseInt(typeById.get(season)?.months?.[0] ?? "0", 10);
+  // Full summer has no row of its own, so it reads as Summer A; a season the
+  // calendar lacks entirely (winter) has no term to go in.
+  const placeable = (season) => season === "sumFull" && typeById.has("sumA") ? "sumA"
+    : season && typeById.has(season) ? season : null;
 
-  const asOf = options.asOf ? new Date(options.asOf)
+  const asOf = asOfOpt ? new Date(asOfOpt)
     : record.header.printed ? new Date(`${record.header.printed}T12:00:00`)
     : new Date();
   const begun = (season, year) => {
@@ -74,283 +63,136 @@ export function buildPlanFromAudit(record, { courseMap = {}, calendar, programs 
     return start ? start <= asOf : false;
   };
 
-  // ── Resolve a printed code to a catalog id ─────────────────────────
+  // ── Codes, exactly ────────────────────────────────────────────────────
   const codeKey = (code) => `${code.subject} ${code.number}`;
-  const unresolvedSeen = new Map();
-  const resolve = (code, title) => {
-    const accepted = options.accept?.[codeKey(code)];
-    if (accepted && courseMap[accepted]) return accepted;
+  const unknownCodes = [];
+  const resolve = (code) => {
     const id = courseIdOf(code);
     if (courseMap[id]) return id;
-    if (!unresolvedSeen.has(codeKey(code))) {
-      // The app's courseMap also holds repeat-instance clones ("CS3100#2");
-      // a suggestion is a catalog course, never a second take of one.
-      const candidates = Object.values(courseMap)
-        .filter(c => c.subject === code.subject && !String(c.id).includes("#"))
-        .map(c => ({ id: c.id, title: c.title }));
-      unresolvedSeen.set(codeKey(code), true);
-      note("unresolved", { code: codeKey(code), title, suggestions: rankByTitle(title, candidates) });
-    }
+    const key = codeKey(code);
+    if (!unknownCodes.includes(key)) unknownCodes.push(key);
     return null;
   };
-  const isWork = (id) => courseMap[id]?.coop?.kind ?? null;
-
-  // ── Normalise a season a calendar may not have ──────────────────────
-  // Full summer has no row of its own; it is placed in the first half and
-  // said so. Winter has no NU equivalent at all, so it is reported, unplaced.
-  const placeableSeason = (season, ctxText) => {
-    if (season === "sumFull" && typeById.has("sumA")) {
-      note("summer-full", { term: ctxText });
-      return "sumA";
-    }
-    if (!season || !typeById.has(season)) {
-      note("unplaceable-term", { term: ctxText });
-      return null;
-    }
-    return season;
-  };
+  const isWork = (id) => !!courseMap[id]?.coop;
+  // What became of each course LINE, for "Show the PDF as read": a pid (its
+  // placement is looked up at the end, after the window moves any), or one of
+  // "unknown" | "coop" | "duplicate".
+  const outcome = new Map();
+  const skip = (line, why) => { if (line != null && !outcome.has(line)) outcome.set(line, why); };
 
   // ── 1. The record: what the student has taken or is taking ──────────
-  /** @type {{id, season, year, hours, grade, transfer, registered, title, line}[]} */
   const recordTakes = [];
   const recordIds = new Set();
   for (const t of record.takes ?? []) {
     const kind = gradeKind(t.grade);
     if (kind === "planned") continue;
-    const id = resolve(t.code, t.title);
-    if (!id) continue;
-    recordTakes.push({
-      id, season: t.season, year: t.year, hours: t.hours, grade: t.grade,
-      transfer: kind === "transfer", registered: kind === "registered",
-      title: t.title, code: codeKey(t.code), termText: t.termCode,
-    });
+    const id = resolve(t.code);
+    if (!id) { skip(t.line, "unknown"); continue; }
+    if (isWork(id)) { skip(t.line, "coop"); continue; }
+    recordTakes.push({ id, season: t.season, year: t.year, hours: t.hours, grade: t.grade, transfer: kind === "transfer", line: t.line });
     recordIds.add(id);
   }
 
-  // The plan export's "Completed Courses": no terms. Each is looked up in the
-  // audit page first (exact term), then in a begun term of the plan grid
-  // (the same student put it there), and otherwise goes to Incoming Credit.
-  const planTermOf = new Map(); // id → [{season, year}] of begun plan terms naming it
+  // The plan export's "Completed Courses" carry no term. The audit page's
+  // own row wins; failing that, a begun term of the plan that names the same
+  // course is where the student put it; failing that, Incoming Credit.
+  const planTermOf = new Map();
   for (const term of record.terms ?? []) {
-    if (!term.season || !begun(term.season === "sumFull" ? "sumA" : term.season, term.year)) continue;
+    const season = placeable(term.season);
+    if (!season || !begun(season, term.year)) continue;
     for (const c of term.courses) {
       const id = courseIdOf(c.code);
-      if (!planTermOf.has(id)) planTermOf.set(id, []);
-      planTermOf.get(id).push({ season: term.season, year: term.year });
+      if (!planTermOf.has(id)) planTermOf.set(id, { season, year: term.year });
     }
   }
-  const usedPlanEntries = new Set(); // `${id}|${season}${year}` consumed by a completed course
   for (const c of record.completed ?? []) {
-    const id = resolve(c.code, c.title);
-    if (!id) continue;
-    if (recordIds.has(id)) continue; // the audit page already placed it, with its term
-    const fromPlan = planTermOf.get(id)?.[0] ?? null;
-    if (fromPlan) usedPlanEntries.add(`${id}|${fromPlan.season}${fromPlan.year}`);
-    recordTakes.push({
-      id, season: fromPlan?.season ?? null, year: fromPlan?.year ?? null,
-      hours: c.hours, grade: null, transfer: false, registered: false,
-      title: c.title, code: codeKey(c.code), termText: null, termFrom: fromPlan ? "plan" : null,
-    });
+    const id = resolve(c.code);
+    if (!id) { skip(c.line, "unknown"); continue; }
+    if (isWork(id)) { skip(c.line, "coop"); continue; }
+    if (recordIds.has(id)) { skip(c.line, "duplicate"); continue; }
+    const at = planTermOf.get(id) ?? null;
+    recordTakes.push({ id, season: at?.season ?? null, year: at?.year ?? null, hours: c.hours, grade: null, transfer: false, line: c.line });
     recordIds.add(id);
   }
 
-  // ── 2. The entry term ─────────────────────────────────────────────────
+  // ── 2. The entry term: the audit's catalog year, else the record ──────
   const choices = cohortTermChoices(calendar);
-  const ord = (season, year) => year * 100 + parseInt(typeById.get(season)?.months?.[0] ?? "0", 10);
-  let entry = null, entrySource = null;
-  if (options.entry?.sem && options.entry?.year) {
-    entry = { sem: options.entry.sem, year: options.entry.year }; entrySource = "chosen";
-  } else if (record.header.catalogYear && choices.entry.includes(record.header.catalogYear.season)) {
-    entry = { sem: record.header.catalogYear.season, year: record.header.catalogYear.year }; entrySource = "catalog-year";
-  } else {
-    // The earliest term of the student's own record, when EVERY non-transfer
-    // take has one; a single term-less take could be the earliest of all.
+  const fallAtOrBefore = (s) => ({ sem: "fall", year: s.season === "fall" ? s.year : s.year - 1 });
+  let entry;
+  const cy = record.header.catalogYear;
+  if (entryOpt?.sem && entryOpt?.year) entry = { sem: entryOpt.sem, year: entryOpt.year };
+  else if (cy && choices.entry.includes(cy.season)) entry = { sem: cy.season, year: cy.year };
+  else {
     const own = recordTakes.filter(t => !t.transfer);
-    const dated = own.filter(t => t.season).sort((a, b) => ord(a.season, a.year) - ord(b.season, b.year));
-    // The fall at or before a term: NU entry is fall or spring, and a summer
-    // first term belongs to the academic year that began the fall before.
-    const fallAtOrBefore = (s) => ({ sem: "fall", year: s.season === "fall" ? s.year : s.year - 1 });
+    const dated = own.filter(t => placeable(t.season))
+      .sort((a, b) => ord(placeable(a.season), a.year) - ord(placeable(b.season), b.year));
+    const firstPlanned = (record.terms ?? [])
+      .filter(t => placeable(t.season))
+      .map(t => ({ season: placeable(t.season), year: t.year }))
+      .sort((a, b) => ord(a.season, a.year) - ord(b.season, b.year))[0];
     if (dated.length && dated.length === own.length) {
-      const first = dated[0];
+      const first = { season: placeable(dated[0].season), year: dated[0].year };
       entry = choices.entry.includes(first.season) ? { sem: first.season, year: first.year } : fallAtOrBefore(first);
-      entrySource = "record";
-    } else {
-      // A GUESS, and labelled one: the plan export states no entry term and no
-      // completed course's term. With prior coursework, the fall at or before
-      // the first planned term; with none, the first planned term itself. The
-      // review screen asks the student to confirm it before anything is written.
-      const firstPlanned = (record.terms ?? [])
-        .filter(t => t.season && typeById.has(t.season === "sumFull" ? "sumA" : t.season))
-        .map(t => ({ season: t.season === "sumFull" ? "sumA" : t.season, year: t.year }))
-        .sort((a, b) => ord(a.season, a.year) - ord(b.season, b.year))[0];
-      if (!firstPlanned) entry = { sem: "fall", year: asOf.getFullYear() };
-      else if (own.length || !choices.entry.includes(firstPlanned.season)) entry = fallAtOrBefore(firstPlanned);
-      else entry = { sem: firstPlanned.season, year: firstPlanned.year };
-      entrySource = "guess";
-    }
+    } else if (firstPlanned) {
+      // With undated prior coursework the student began before the first
+      // planned term: the fall at or before it.
+      entry = own.length || !choices.entry.includes(firstPlanned.season)
+        ? fallAtOrBefore(firstPlanned) : { sem: firstPlanned.season, year: firstPlanned.year };
+    } else entry = { sem: "fall", year: asOf.getFullYear() };
   }
   const entryOrd = ord(entry.sem, entry.year);
 
-  // ── 3. Place the record ───────────────────────────────────────────────
+  // ── 3. Place every course ─────────────────────────────────────────────
   const placements = {};
   const grades = {};
   const shOverrides = {};
-  const specialTermPl = {};
-  const placedAt = new Map(); // id → semId (first take)
-  const takesOf = new Map();  // base id → count
-  const lastOrdUsed = [];
-
-  const nextInstanceId = (id) => {
+  const takesOf = new Map();
+  const placedIn = new Set(); // `${id}|${semId}`
+  const used = [];
+  const place = (id, season, year) => {
+    const semId = season && ord(season, year) >= entryOrd ? semIdOf(season, year) : INCOMING;
+    if (placedIn.has(`${id}|${semId}`) && semId !== INCOMING) return null; // the same course, printed twice
     const n = (takesOf.get(id) ?? 0) + 1;
     takesOf.set(id, n);
-    return n === 1 ? id : `${id}#${n}`;
+    // A second take is its own instance, never an overwrite of the first.
+    const pid = n === 1 ? id : `${id}#${n}`;
+    placements[pid] = semId;
+    placedIn.add(`${id}|${semId}`);
+    if (semId !== INCOMING) used.push(semId);
+    return pid;
   };
 
-  const coopTerms = []; // {id, season, year, from}
-
   for (const t of recordTakes) {
-    const work = isWork(t.id);
-    if (work && t.season) { coopTerms.push({ id: t.id, season: t.season, year: t.year, from: "record", work }); continue; }
-    let semId = INCOMING;
-    if (t.transfer) {
-      semId = INCOMING;
-    } else if (t.season) {
-      const season = placeableSeason(t.season, `${t.termText ?? t.season} ${t.year}`);
-      if (season && ord(season, t.year) >= entryOrd) semId = semIdOf(season, t.year);
-      else if (season) note("before-entry", { code: t.code, title: t.title, term: `${season} ${t.year}` });
-    } else {
-      note("no-term", { code: t.code, title: t.title });
-    }
-    const pid = nextInstanceId(t.id);
-    placements[pid] = semId;
-    if (!placedAt.has(t.id)) placedAt.set(t.id, semId);
-    if (semId !== INCOMING) lastOrdUsed.push(semId);
+    const pid = place(t.id, t.transfer ? null : placeable(t.season), t.year);
+    if (!pid) { skip(t.line, "duplicate"); continue; }
+    skip(t.line, pid);
     if (t.transfer) grades[pid] = "T";
     else if (t.grade && GRADE_SYMBOLS.includes(t.grade)) grades[pid] = t.grade;
-    // The record's credit is a fact about THIS take (a variable-credit course,
-    // a transfer that came in at a different value). A 0.0 is uAchieve's
+    // The record's credit is a fact about THIS take. A 0.0 is uAchieve's
     // duplicate accounting (">X — credit removed"), never the course's size.
     const catSH = courseMap[t.id]?.sh;
     if (t.hours > 0 && catSH != null && Math.abs(t.hours - catSH) > 1e-9) shOverrides[pid] = t.hours;
-    // A title that does not look like its code's is how a REUSED number would
-    // show. Transfer rows print the source credential ("IB : MATH: ANALYSIS")
-    // and generic-credit numbers are titled "Elective" in the catalog, so both
-    // differ by design and saying so would only be noise.
-    const printed = t.title;
-    const full = courseMap[t.id]?.title;
-    if (printed && full && !t.transfer && !/^elective$/i.test(full)
-        && abbrevMatch(printed, full).recall < 0.5) {
-      note("title-differs", { code: t.code, title: printed, catalogTitle: full });
-    }
   }
 
-  // ── 4. The plan: what the student intends to take ──────────────────
   const planned = [];
   for (const term of record.terms ?? []) {
-    for (const c of term.courses) planned.push({ ...c, season: term.season, year: term.year, termLabel: `${term.label} ${term.year}` });
+    for (const c of term.courses) planned.push({ code: c.code, season: term.season, year: term.year, line: c.line });
   }
-  // Planned takes the audit page lists but the plan export did not.
   for (const t of record.takes ?? []) {
     if (gradeKind(t.grade) !== "planned") continue;
-    if (planned.some(p => courseIdOf(p.code) === courseIdOf(t.code) && p.season === t.season && p.year === t.year)) continue;
-    planned.push({ code: t.code, hours: t.hours, title: t.title, season: t.season, year: t.year, termLabel: `${t.termCode}` });
+    if (planned.some(p => courseIdOf(p.code) === courseIdOf(t.code) && p.season === t.season && p.year === t.year)) {
+      skip(t.line, "duplicate"); continue;
+    }
+    planned.push({ code: t.code, season: t.season, year: t.year, line: t.line });
   }
-  planned.sort((a, b) => ord(a.season ?? "fall", a.year) - ord(b.season ?? "fall", b.year));
-
-  const plannedIds = new Set();
   for (const p of planned) {
-    const id = resolve(p.code, p.title);
-    if (!id) continue;
-    const key = `${id}|${p.season}${p.year}`;
-    if (usedPlanEntries.has(key)) continue; // it IS the completed course, placed above
-    const season = placeableSeason(p.season, p.termLabel);
-    if (!season) continue;
-    const ctx = { code: codeKey(p.code), title: p.title, term: p.termLabel };
-
-    if (begun(season, p.year)) {
-      // On the record in this very term? Then it is already placed as taken.
-      if (placedAt.get(id) === semIdOf(season, p.year)) continue;
-      note("past-planned", ctx);
-      continue;
-    }
-    if (ord(season, p.year) < entryOrd) { note("before-entry", ctx); continue; }
-
-    const work = isWork(id);
-    if (work) { coopTerms.push({ id, season, year: p.year, from: "plan", work }); continue; }
-
-    const repeatable = !!courseMap[id]?.repeatable;
-    if (recordIds.has(id) && !repeatable && !options.keepPlannedRepeats) {
-      note("already-taken", { ...ctx, takenIn: placedAt.get(id) ?? null });
-      continue;
-    }
-    if (plannedIds.has(id) && !repeatable) { note("duplicate-planned", ctx); continue; }
-    plannedIds.add(id);
-    const pid = nextInstanceId(id);
-    const semId = semIdOf(season, p.year);
-    placements[pid] = semId;
-    if (!placedAt.has(id)) placedAt.set(id, semId);
-    lastOrdUsed.push(semId);
+    const id = resolve(p.code);
+    if (!id) { skip(p.line, "unknown"); continue; }
+    if (isWork(id)) { skip(p.line, "coop"); continue; }
+    skip(p.line, place(id, placeable(p.season), p.year) ?? "duplicate");
   }
 
-  // ── 5. Co-ops: a work-experience course marks a block, not a card ────
-  //
-  // uAchieve registers COOP 3945 in the term a co-op starts and leaves the
-  // rest of the run blank, so the LENGTH is not in the document. NU sells
-  // co-ops in two shapes (see specialTerms): 6 months starting in spring or
-  // Summer B, and 4 months in a full term or starting Summer A. Six is the
-  // default because it is ~two thirds of the corpus; it drops to four when the
-  // term a six-month run would swallow is carrying a real course load. Either
-  // way the review says the length was assumed.
-  const shIn = (semId) => Object.entries(placements)
-    .filter(([, s]) => s === semId)
-    .reduce((n, [pid]) => n + (shOverrides[pid] ?? courseMap[pid.split("#")[0]]?.sh ?? 0), 0);
-  const nextOf = (season, year) => {
-    const order = ["spring", "sumA", "sumB", "fall"];
-    const i = order.indexOf(season);
-    return i < 0 ? null : i === 3 ? { season: "spring", year: year + 1 } : { season: order[i + 1], year };
-  };
-  const prevOf = (season, year) => {
-    const order = ["spring", "sumA", "sumB", "fall"];
-    const i = order.indexOf(season);
-    return i < 0 ? null : i === 0 ? { season: "fall", year: year - 1 } : { season: order[i - 1], year };
-  };
-  const coopSeen = new Set();
-  for (const c of coopTerms) {
-    const key = `${c.season}${c.year}`;
-    if (coopSeen.has(key)) continue;
-    coopSeen.add(key);
-    let start = { season: c.season, year: c.year }, duration = 4;
-    if (c.work === "coop") {
-      if (c.season === "spring" || c.season === "sumB") {
-        const swallowed = nextOf(c.season, c.year);
-        duration = swallowed && shIn(semIdOf(swallowed.season, swallowed.year)) > 4 ? 4 : 6;
-      } else if (c.season === "fall") {
-        // Only reach back into Summer B when that term is inside the plan: a
-        // co-op cannot start before the student does, and reaching back past
-        // the entry term used to drop the whole block as "before entry".
-        const before = prevOf("fall", c.year);
-        if (ord(before.season, before.year) >= entryOrd
-            && shIn(semIdOf(before.season, before.year)) <= 4 && !coopSeen.has(`${before.season}${before.year}`)) {
-          start = before; duration = 6;
-        }
-      }
-    } else {
-      duration = FULL.has(c.season) ? 4 : 2;
-    }
-    if (c.work === "coop" && start.season === "sumB" && duration === 4) start = { season: c.season, year: c.year };
-    const semId = semIdOf(start.season, start.year);
-    if (ord(start.season, start.year) < entryOrd) { note("before-entry", { code: c.id, term: `${start.season} ${start.year}` }); continue; }
-    const typeId = c.work === "intern" ? "intern" : "coop";
-    specialTermPl[`${typeId}-audit-${semId}`] = { typeId, semId, duration, courseId: c.id };
-    lastOrdUsed.push(semId);
-    if (duration === 6) {
-      const n = nextOf(start.season, start.year);
-      if (n) lastOrdUsed.push(semIdOf(n.season, n.year));
-    }
-    note("coop-assumed", { code: c.id, term: semId, duration });
-  }
-
-  // ── 6. Graduation: the last term anything occupies ───────────────────
+  // ── 4. Graduation: the last term anything occupies ───────────────────
   const semOrd = (semId) => {
     for (const t of types) {
       const p = t.idPrefix ?? t.id;
@@ -359,84 +201,77 @@ export function buildPlanFromAudit(record, { courseMap = {}, calendar, programs 
     return null;
   };
   let last = null;
-  for (const s of lastOrdUsed) {
+  for (const s of used) {
     const so = semOrd(s);
     if (so && (!last || ord(so.season, so.year) > ord(last.season, last.year))) last = so;
   }
   let grad;
-  if (!last || ord(last.season, last.year) < entryOrd) grad = { sem: entry.sem, year: entry.year + 4 };
+  if (gradOpt?.sem && gradOpt?.year) grad = { sem: gradOpt.sem, year: gradOpt.year };
+  else if (!last) grad = { sem: entry.sem, year: entry.year + 4 };
   else if (choices.graduation.includes(last.season)) grad = { sem: last.season, year: last.year };
   else {
-    // A plan ends with a WHOLE summer (semGrid.cohortTermChoices): a last
-    // course in Summer A still ends the plan in the summer's last session.
+    // A plan ends with a WHOLE summer: a last course in Summer A still ends
+    // the plan in the summer's last session.
     const sameTheme = choices.graduation.find(g => typeById.get(g)?.theme === typeById.get(last.season)?.theme);
     grad = { sem: sameTheme ?? "fall", year: last.year };
   }
-
-  // Every placement must land inside the window the plan will draw.
   const window = new Set(buildCohortSemesters(entry.sem, entry.year, grad.sem, grad.year, calendar).map(s => s.id));
-  for (const [pid, semId] of Object.entries(placements)) {
-    if (!window.has(semId)) { note("outside-window", { code: pid, term: semId }); placements[pid] = INCOMING; }
-  }
+  for (const [pid, semId] of Object.entries(placements)) if (!window.has(semId)) placements[pid] = INCOMING;
 
-  // ── 7. Programs ──────────────────────────────────────────────────────
-  const majorsRaw = record.header.programs ?? [];
+  // ── 5. Programs: whatever the audit names ─────────────────────────────
   const minorsRaw = [
     ...(record.header.minors ?? []),
     ...(record.requirements ?? []).filter(r => r.kind === "minor").map(r => r.title),
   ];
-  const resolveProgram = (raw, kind) => {
-    const chosen = options.programChoice?.[raw];
-    const candidates = matchProgram(raw, programs.filter(p => p.kind === kind));
-    const match = chosen !== undefined
-      ? (chosen ? programs.find(p => p.path === chosen) ?? null : null)
-      : candidates.length === 1 ? candidates[0] : null;
-    return { raw, kind, match, candidates };
-  };
-  const majors = majorsRaw.slice(0, 2).map(r => resolveProgram(r, "major"));
+  const matchOne = (raw, kind) => ({ raw, kind, match: matchProgram(raw, programs.filter(p => p.kind === kind))[0] ?? null });
+  const majors = (record.header.programs ?? []).slice(0, 2).map(r => matchOne(r, "major"));
   const minors = [...new Set(minorsRaw.map(r => r.toLowerCase()))].slice(0, 2)
-    .map(lower => resolveProgram(minorsRaw.find(r => r.toLowerCase() === lower), "minor"));
-  for (const r of record.requirements ?? []) {
-    if (r.kind === "concentration") note("concentration-not-set", { title: r.title });
-  }
-  for (const c of record.header.concentrations ?? []) note("concentration-not-set", { title: c });
-  if (majorsRaw.length > 2) note("extra-programs", { titles: majorsRaw.slice(2) });
+    .map(lower => matchOne(minorsRaw.find(r => r.toLowerCase() === lower), "minor"));
 
-  // ── 8. What the document said and we did not read ─────────────────────
-  for (const u of record.unread ?? []) note("unread-line", { text: u.text, line: u.line });
-  for (const g of record.ignored ?? []) {
-    if (g.reason === "personal") continue;
-    note("not-a-course", { text: g.text });
-  }
-
-  const studentType = majors[0]?.match?.studentType ?? "undergrad";
+  // A matched program knows which list it came from. Without a match, the
+  // degree printed in the title still says graduate or not.
+  const studentType = majors[0]?.match?.studentType
+    ?? (majors.some(m => isGraduateDegree(splitProgramTitle(m.raw).degree)) ? "graduate" : "undergrad");
   const data = {
     version: 1,
     entSem: entry.sem, entYear: entry.year, gradSem: grad.sem, gradYear: grad.year,
-    placements, reservations: {}, specialTermPl, shOverrides, grades,
+    placements, reservations: {}, specialTermPl: {}, shOverrides, grades,
     placedOut: [], substitutions: [],
     major: majors[0]?.match?.path ?? "", major2: majors[1]?.match?.path ?? "",
     conc: "", conc2: "",
     minor1: minors[0]?.match?.path ?? "", minor2: minors[1]?.match?.path ?? "",
     studentType,
   };
+  // Every line of the document with its fate, for "Show the PDF as read". A
+  // course line says where it went; read AFTER the window above, so a course
+  // it moved to Incoming Credit says so. "missing" would be a course line the
+  // mapper never decided on — a bug, and a test holds it at zero.
+  const REASONS = new Set(["unknown", "coop", "duplicate"]);
+  const lines = (record.lines ?? []).map(l => {
+    if (l.kind !== "course") return l;
+    const o = outcome.get(l.line);
+    if (o == null) return { ...l, to: "missing" };
+    if (REASONS.has(o)) return { ...l, to: o };
+    const semId = placements[o];
+    if (semId === INCOMING) return { ...l, to: "incoming" };
+    const so = semOrd(semId);
+    return { ...l, to: "term", season: so?.season ?? null, year: so?.year ?? null };
+  });
 
-  const placedCount = Object.values(placements).filter(s => s !== INCOMING).length;
-  const incomingCount = Object.values(placements).filter(s => s === INCOMING).length;
   return {
     data,
     name: record.header.planName || null,
     studentType,
     report: {
-      entry: { ...entry, source: entrySource },
+      courses: Object.keys(placements).length,
+      lines,
+      unknownCodes,
+      // Lines that look like a course (a code and its hours) but did not parse:
+      // a code that could not be read is still a code the student should see.
+      unread: (record.unread ?? []).map(u => u.text),
+      entry,
       grad,
-      counts: {
-        placed: placedCount, incoming: incomingCount, coops: Object.keys(specialTermPl).length,
-        grades: Object.keys(grades).length,
-      },
       programs: [...majors, ...minors],
-      sources: record.sources,
-      items,
     },
   };
 }
@@ -469,10 +304,23 @@ export function splitProgramTitle(title) {
 }
 
 /**
- * Programs a printed title can mean. Name and campus must agree; the degree
- * only narrows, because the two systems spell it differently (uAchieve "BS",
- * catalog "BSCS"). One candidate is a match; several are a question for the
- * student, never a pick.
+ * Whether a degree token (as `splitProgramTitle` normalises it) is a graduate
+ * degree: a master's (MS, MBA, MEd, MSCS…), a doctorate (PhD, EdD, DNP, DPT,
+ * DBA, DrPH) or a law degree (JD, LLM). "minor" also starts with an m and is
+ * not one. Unknown → false, so an unreadable title stays undergraduate, the
+ * app's default, rather than being guessed into the graduate catalog.
+ */
+export function isGraduateDegree(degree) {
+  const d = String(degree ?? "");
+  if (!d || d === "minor") return false;
+  return /^m[a-z]{1,5}$/.test(d) || /^(phd|edd|dnp|dpt|dba|drph|jd|llm)$/.test(d)
+    || /^(master|doctor)/.test(d);   // spelled out: "Master of Science"
+}
+
+/**
+ * Programs a printed title can mean, best first. Name and campus must agree;
+ * the degree only narrows, because the two systems spell it differently
+ * (uAchieve "BS", catalog "BSCS").
  */
 export function matchProgram(raw, programs) {
   const want = splitProgramTitle(raw);

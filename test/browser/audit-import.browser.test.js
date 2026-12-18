@@ -2,9 +2,9 @@
 //
 // The importer's decisions are pinned in Node (`test/unit/audit-import-*.test.js`).
 // What Node cannot see is the path between them and the student: the file input
-// routing a PDF away from the library-file importer, the sheet reading it with
-// the browser's own DecompressionStream, the two-pass build that needs the
-// cohort's program list, and `createPlan` writing the seed. Any one of those can
+// routing a PDF away from the library-file importer and into New Plan, reading
+// it with the browser's own DecompressionStream, the two-pass build that needs
+// the cohort's program list, and `createPlan` writing the seed. Any one of those can
 // be broken while every unit test stays green.
 //
 // The PDF is SYNTHETIC (test/helpers/syntheticPdf.js) — a real audit carries a
@@ -81,29 +81,34 @@ describe("audit import · a plan PDF becomes a plan", () => {
       buffer: Buffer.from(itextPdf(SAMPLE_PLAN_LINES)),
     });
 
-    const dialog = page.getByRole("dialog", { name: "Import a degree audit plan" });
-    await dialog.waitFor({ timeout: 15_000 });
-    const create = dialog.getByRole("button", { name: "Create plan" });
-    await create.waitFor({ timeout: 15_000 });
-    // The summary is drawn only once the PDF has been read and mapped.
-    await dialog.getByText(/courses go into terms/).waitFor({ timeout: 15_000 });
-    await create.click();
-    await dialog.waitFor({ state: "detached", timeout: 15_000 });
+    // The PDF opens New Plan, filled in from the audit, rather than a sheet of
+    // its own. The summary is drawn only once the PDF has been read and mapped.
+    await page.getByText("New plan from degree audit").waitFor({ timeout: 15_000 });
+    const summary = page.getByText(/courses from your degree audit will be added/);
+    await summary.waitFor({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Create plan" }).click();
+    await summary.waitFor({ state: "detached", timeout: 15_000 });
 
     const stored = await page.waitForFunction(() => {
       const idx = JSON.parse(localStorage.getItem("ncp-plan-index") ?? "[]");
       const made = idx.find(p => p.name === "My Plan");
       if (!made) return null;
       const slot = localStorage.getItem(`ncp-plan-data-${made.id}`);
-      return slot ? { slot: JSON.parse(slot), all: Object.entries(localStorage).map(([k, v]) => k + v).join("\n") } : null;
+      return slot ? {
+        slot: JSON.parse(slot),
+        open: JSON.parse(localStorage.getItem("ncp-plan-data-default")),
+        all: Object.entries(localStorage).map(([k, v]) => k + v).join("\n"),
+      } : null;
     }, null, { timeout: 15_000 }).then(h => h.jsonValue());
 
     const { placements, specialTermPl } = stored.slot;
     // Planned courses land in their own terms, not in Incoming Credit.
     assert.equal(placements.CS3000, "fall2027", "a planned course lost its term");
     assert.equal(placements.CS5180, "sumB2027", "the abbreviated title broke the code match");
-    // The co-op is a block, not a stray course.
-    assert.ok(Object.values(specialTermPl).some(b => b.typeId === "coop"), "the co-op was not placed");
+    // Courses only: no co-op is placed, as a block or as a course.
+    assert.deepEqual(specialTermPl ?? {}, {}, "a co-op was placed");
+    // It is a NEW plan: the one that was open gains nothing.
+    assert.deepEqual(stored.open.placements ?? {}, {}, "the import wrote into the open plan");
     // Nothing the app stored carries the student's identity.
     assert.ok(!/JANE|EXAMPLE|001234567/.test(stored.all), "the student's name or ID reached storage");
 

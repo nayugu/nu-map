@@ -13,8 +13,8 @@ import { parseAuditText } from "./auditParse.js";
 
 export { pdfTextLines, PdfTextError } from "./pdfText.js";
 export { parseAuditText, courseIdOf } from "./auditParse.js";
-export { buildPlanFromAudit, matchProgram, splitProgramTitle } from "./auditToPlan.js";
-export { abbrevScore, rankByTitle } from "./abbrevMatch.js";
+export { buildPlanFromAudit, matchProgram, splitProgramTitle, isGraduateDegree } from "./auditToPlan.js";
+export { readViewRows } from "./readView.js";
 
 /**
  * Read any mix of PDFs and pasted text into ONE record. Sources are

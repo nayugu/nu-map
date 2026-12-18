@@ -1,0 +1,231 @@
+// ═══════════════════════════════════════════════════════════════════
+// DEGREE AUDIT IMPORT — the UI half, shared by the two places that take one:
+// the New Plan modal (from Input/Output or the Plan Library) and first-run
+// setup. Neither asks anything of its own: the audit PREFILLS the cohort and
+// programs those screens already ask for, and the courses ride along.
+//
+// The decisions live in src/core/auditImport (pure, tested). This file only
+// reads files, picks the program list for the cohort's catalog edition, and
+// draws the one summary both screens show.
+// ═══════════════════════════════════════════════════════════════════
+
+import { useMemo, useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
+import { usePlanner } from "../context/PlannerContext.jsx";
+import { useLanguage } from "../context/LanguageContext.jsx";
+import { usePort } from "../context/InstitutionContext.jsx";
+import { ICalendar } from "../ports/ICalendar.js";
+import { IMajorRequirements } from "../ports/IMajorRequirements.js";
+import { readAudit, buildPlanFromAudit, readViewRows } from "../core/auditImport/index.js";
+import { cohortCatalogYear } from "../data/programPaths.js";
+import { semName } from "../core/semGrid.js";
+import { SEM_NAME_KEY } from "./SemLabel.jsx";
+
+/** True for a file the importer should take rather than the library importer. */
+export const isAuditPdf = (f) => /\.pdf$/i.test(f?.name ?? "") || f?.type === "application/pdf";
+
+/**
+ * Read PDFs into one audit record.
+ * @returns {Promise<{ok: true, record: object} | {ok: false, errorKey: string}>}
+ */
+export async function readAuditFiles(files) {
+  try {
+    const pdfs = await Promise.all([...files].map(f => f.arrayBuffer().then(b => new Uint8Array(b))));
+    const res = await readAudit({ pdfs });
+    if (res.ok) return { ok: true, record: res.record };
+    const reason = res.reason;
+    return {
+      ok: false,
+      errorKey: reason === "encrypted" ? "auditImport.err.encrypted"
+        : reason === "not-an-audit" ? "auditImport.err.notAudit"
+        : "auditImport.err.pdf",
+    };
+  } catch {
+    return { ok: false, errorKey: "auditImport.err.pdf" };
+  }
+}
+
+/**
+ * The plan an audit makes for a cohort. Program paths carry their catalog
+ * edition, so the list is the COHORT's edition, never the newest — which is
+ * why the entry term is settled first (the student's, else the audit's own).
+ *
+ * @param {object|null} record
+ * @param {{entry?: {sem, year}|null, grad?: {sem, year}|null}} [cohort]
+ */
+export function useAuditPlan(record, { entry = null, grad = null } = {}) {
+  const { courseMap } = usePlanner();
+  const calendar = usePort(ICalendar);
+  const majorRequirements = usePort(IMajorRequirements);
+  return useMemo(() => {
+    if (!record) return null;
+    const first = buildPlanFromAudit(record, { courseMap, calendar, entry, grad });
+    const e = first.report.entry;
+    const cohortYear = cohortCatalogYear(e.sem, e.year);
+    const asOption = (kind, studentType) => (o) => ({
+      name: o.location ? `${o.label} (${o.location})` : o.label, path: o.path, kind, studentType,
+    });
+    const programs = [
+      ...(majorRequirements.getMajorOptions?.(cohortYear) ?? []).map(asOption("major", "undergrad")),
+      ...(majorRequirements.getGradMajorOptions?.(cohortYear) ?? []).map(asOption("major", "graduate")),
+      ...(majorRequirements.getMinorOptions?.(cohortYear) ?? []).map(asOption("minor", "undergrad")),
+    ];
+    return buildPlanFromAudit(record, { courseMap, calendar, programs, entry, grad });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [record, entry?.sem, entry?.year, grad?.sem, grad?.year, courseMap, calendar, majorRequirements]);
+}
+
+const linkBtn = (size) => ({
+  background: "none", border: "none", padding: 0, cursor: "pointer",
+  color: "var(--text-4)", fontSize: size, textDecoration: "underline",
+});
+
+/**
+ * What the import will bring in, in three layers: a course count; every line
+ * left out, in full, with a count and a Copy button (the list has to outlive
+ * this dialog, because adding those courses by hand happens after it closes);
+ * and, on request, the whole PDF as read.
+ */
+export function AuditImportSummary({ result, showPrograms = false, onRemove = null, size = 11 }) {
+  const { t } = useLanguage();
+  const [viewing, setViewing] = useState(false);
+  const [copied, setCopied] = useState(false);
+  if (!result) return null;
+  const { courses, unknownCodes, unread, programs } = result.report;
+  const missing = [...unknownCodes, ...unread];
+  const matched = programs.filter(p => p.match).map(p => p.match.name);
+  const copy = () => {
+    navigator.clipboard?.writeText(missing.join("\n"))
+      .then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })
+      .catch(() => {});
+  };
+  return (
+    <div style={{
+      fontSize: size, lineHeight: 1.5, padding: "8px 10px", borderRadius: 7,
+      border: "1px solid var(--border-2)", background: "var(--bg-surface-2)", color: "var(--text-2)",
+    }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
+        <span style={{ flex: 1, fontWeight: 600, color: "var(--text-1)" }}>
+          {t("auditImport.courses", { n: courses })}
+        </span>
+        {onRemove && (
+          <button onClick={onRemove} style={linkBtn(size)}>{t("auditImport.remove")}</button>
+        )}
+      </div>
+      {showPrograms && matched.length > 0 && (
+        <div style={{ color: "var(--text-3)", marginTop: 3 }}>
+          {t("auditImport.programs", { names: matched.join(", ") })}
+        </div>
+      )}
+      {missing.length > 0 && (
+        <div style={{ marginTop: 5 }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
+            <span style={{ flex: 1, color: "var(--warn-text, #b45309)" }}>{t("auditImport.unknown", { n: missing.length })}</span>
+            <button onClick={copy} style={linkBtn(size)}>{t(copied ? "auditImport.copied" : "auditImport.copy")}</button>
+          </div>
+          {/* One per line, and capped at about six lines: the panel this sits in
+              is narrow, and a long list must scroll inside it rather than push
+              the Create button off the screen. */}
+          <div role="list" tabIndex={0} style={{
+            fontFamily: "ui-monospace, monospace", color: "var(--text-2)", marginTop: 3,
+            wordBreak: "break-word", maxHeight: "9em", overflowY: "auto", overscrollBehavior: "contain",
+            padding: "3px 6px", borderRadius: 5, border: "1px solid var(--border-2)", background: "var(--bg-surface)",
+          }}>
+            {missing.map((m, i) => <div key={i} role="listitem">{m}</div>)}
+          </div>
+        </div>
+      )}
+      <div style={{ marginTop: 5 }}>
+        <button onClick={() => setViewing(true)} style={linkBtn(size)}>{t("auditImport.showRead")}</button>
+      </div>
+      {viewing && <AuditReadView result={result} onClose={() => setViewing(false)} />}
+    </div>
+  );
+}
+
+const TONE = {
+  ok:      { color: "var(--text-1)" },
+  left:    { color: "var(--text-1)", background: "var(--warn-bg, rgba(251,191,36,0.18))", boxShadow: "inset 3px 0 0 var(--warn-text, #b45309)" },
+  dim:     { color: "var(--text-5)" },
+  heading: { color: "var(--text-1)", fontWeight: 700, marginTop: 8 },
+  meta:    { color: "var(--text-4)" },
+};
+
+/**
+ * Every line of the PDF and what became of it. Opened from the summary; never
+ * a required step. Rows come from `readViewRows` (pure, tested); this only
+ * draws them. Rendered into <body> so it sits above whichever modal opened it.
+ */
+export function AuditReadView({ result, onClose }) {
+  const { t } = useLanguage();
+  const closeRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const { rows, left } = useMemo(() => readViewRows(result.report.lines), [result]);
+  // Escape closes THIS view only: caught first (capture, on window) and
+  // stopped, so the modal underneath does not close with it.
+  useEffect(() => {
+    closeRef.current?.focus();
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      e.stopImmediatePropagation(); e.preventDefault();
+      onCloseRef.current();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+  const noteText = (n) => {
+    if (!n) return null;
+    if (n.term) return semName(t, SEM_NAME_KEY[n.term.season], n.term.year, `${n.term.season} ${n.term.year}`);
+    return t(n.key, n.vars);
+  };
+  return createPortal(
+    <div onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} style={{
+      position: "fixed", inset: 0, zIndex: 10100, background: "rgba(0,0,0,0.45)",
+      display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
+    }}>
+      <div role="dialog" aria-modal="true" aria-label={t("auditImport.readTitle")} style={{
+        width: "min(640px, 100%)", maxHeight: "min(86vh, 900px)", display: "flex", flexDirection: "column",
+        background: "var(--bg-surface)", border: "1px solid var(--border-2)", borderRadius: 12,
+        boxShadow: "0 18px 48px rgba(0,0,0,0.35)", overflow: "hidden",
+      }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "14px 16px 10px" }}>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 15, fontWeight: 700, color: "var(--text-1)" }}>{t("auditImport.readTitle")}</div>
+            <div style={{ fontSize: 12, color: "var(--text-3)", marginTop: 3 }}>
+              {left ? t("auditImport.readHelpLeft", { n: left }) : t("auditImport.readHelp")}
+            </div>
+          </div>
+          <button ref={closeRef} onClick={onClose} style={{
+            fontSize: 13, padding: "5px 12px", borderRadius: 7, cursor: "pointer",
+            background: "transparent", border: "1px solid var(--border-2)", color: "var(--text-2)",
+          }}>{t("folders.close")}</button>
+        </div>
+        <div role="list" tabIndex={0} style={{
+          overflowY: "auto", overscrollBehavior: "contain", padding: "4px 8px 12px",
+          borderTop: "1px solid var(--border-2)", fontSize: 12, lineHeight: 1.45,
+        }}>
+          {rows.map((r, i) => (
+            <div key={i} role="listitem" data-tone={r.tone} style={{
+              display: "flex", gap: 12, alignItems: "baseline", padding: "2px 8px", borderRadius: 4, ...TONE[r.tone],
+            }}>
+              <span style={{
+                flex: 1, minWidth: 0, wordBreak: "break-word",
+                fontFamily: r.tone === "heading" ? undefined : "ui-monospace, monospace",
+                fontStyle: r.text == null ? "italic" : undefined,
+              }}>{r.text ?? noteText(r.note)}</span>
+              {r.text != null && r.note && (
+                <span style={{
+                  flexShrink: 0, fontSize: 11, textAlign: "end",
+                  color: r.tone === "left" ? "var(--warn-text, #b45309)" : "var(--text-4)",
+                  fontWeight: r.tone === "left" ? 600 : 400,
+                }}>{noteText(r.note)}</span>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}

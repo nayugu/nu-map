@@ -33,7 +33,7 @@ import { generateQr } from "../core/qrEncode.js";
 import { getHashCodeParam, buildCodeUrl } from "../core/planShare.js";
 import { CODE_LENGTH, filterCodeInput } from "../core/shareCrypto.js";
 import MaintenanceNotice from "./MaintenanceNotice.jsx";
-import AuditImportSheet from "./AuditImportSheet.jsx";
+import { readAuditFiles } from "./AuditImport.jsx";
 
 // Measured header-row width (logical px) below which the labeled buttons fold
 // to icon-only. Above it, labeled buttons wrap into two stacked groups
@@ -464,7 +464,6 @@ export default function Header() {
   const [showClaudeConnect, setShowClaudeConnect] = useState(false);
   const [showPlanMenu, setShowPlanMenu] = useState(false);
   const [showIO, setShowIO] = useState(false);
-  const [auditFiles, setAuditFiles] = useState(null);   // degree audit PDFs under review
 
   // Header dropdowns are XOR — opening any tab closes whichever other one is
   // open, so at most one header popover is visible at a time.
@@ -771,7 +770,7 @@ export default function Header() {
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const lastClickedIdx = useRef(-1);
-  const { showNewPlanModal, setShowNewPlanModal } = usePlanner();
+  const { showNewPlanModal, setShowNewPlanModal, setNewPlanAudit } = usePlanner();
 
   // ── Plan dropdown: flat list vs folder tree ──
   // With zero folders the dropdown renders EXACTLY as it always has, including
@@ -1847,14 +1846,19 @@ export default function Header() {
                   {t("header.io.import.json")}
               </button>
               </HoverTip>
-              {/* A degree audit plan PDF from uAchieve. The review sheet asks
-                  its questions before anything is written, and it creates a
-                  NEW plan rather than overwriting this one. */}
+              {/* A degree audit plan PDF from uAchieve. It is read here and
+                  handed to the New Plan form, which prefills from it, and it
+                  creates a NEW plan rather than overwriting this one. */}
               <input type="file" id="audit-import-input" accept="application/pdf,.pdf" multiple style={{ display: "none" }}
-                onChange={e => {
+                onChange={async e => {
                   const files = [...(e.target.files ?? [])];
                   e.target.value = "";
-                  if (files.length) { setShowIO(false); setAuditFiles(files); }
+                  if (!files.length) return;
+                  setShowIO(false);
+                  const res = await readAuditFiles(files);
+                  if (!res.ok) { alert(t(res.errorKey)); return; }
+                  setNewPlanAudit(res.record);
+                  setShowNewPlanModal(true);
                 }} />
               <HoverTip tip={t("tip.import.audit")} placement="side">
               <button className="hdr-btn-dd" onClick={() => document.getElementById("audit-import-input").click()}
@@ -2448,9 +2452,6 @@ export default function Header() {
           }}>✕</button>
         </div>
       )}
-      {/* Outside the I/O dropdown: that panel is its own stacking context,
-          and the sheet has to cover the whole app. */}
-      {auditFiles && <AuditImportSheet files={auditFiles} onClose={() => setAuditFiles(null)} />}
     </>
   );
 }

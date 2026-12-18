@@ -246,7 +246,7 @@ const { locale, setLocale, locales, t } = useLanguage();
   // A sample plan chosen during first-run setup, waiting for the cohort that
   // setup also chose. Never persisted — it exists for one render.
   const [pendingSamplePlan, setPendingSamplePlan] = useState(null);
-  const [semOrders,        setSemOrders]        = useState(() => (_saved?.persist && _saved.semOrders)        ? _saved.semOrders        : {});
+  const [semOrders,       setSemOrders]        = useState(() => (_saved?.persist && _saved.semOrders)        ? _saved.semOrders        : {});
   const [offeredOverrides, setOfferedOverrides] = useState(() => (_saved?.persist && _saved.offeredOverrides) ? _saved.offeredOverrides : {});
   const [collapsedSubs,    setCollapsedSubs]    = useState(() => (_saved?.persist && _saved.collapsedSubs)    ? _saved.collapsedSubs    : {});
   // Per-plan SH overrides for variable-credit courses (e.g. 1–4 SH → user picks 3).
@@ -609,6 +609,9 @@ const { locale, setLocale, locales, t } = useLanguage();
   const [showDonate,       setShowDonate]       = useState(false);
   const [showNewPlanModal,    setShowNewPlanModal]    = useState(false);
   const [newPlanInitialType,  setNewPlanInitialType]  = useState(null);
+  // A degree audit read from a PDF, waiting in the New Plan modal: the modal
+  // prefills from it and creates the plan with its courses. null otherwise.
+  const [newPlanAudit,        setNewPlanAudit]        = useState(null);
   // Which folder a new plan lands in — set before opening the modal by
   // "+ New plan" inside a folder; null means root.
   const [newPlanFolderId,     setNewPlanFolderId]     = useState(null);
@@ -4443,9 +4446,23 @@ const { locale, setLocale, locales, t } = useLanguage();
       studentType: st = "undergrad",
       entSem, entYear, gradSem, gradYear,
       major: mj = "", major2: mj2 = "", conc: cc = "", conc2: cc2 = "", minor1: mn1 = "", minor2: mn2 = "",
-      samplePlan = null, samplePlanKey = null,
+      samplePlan = null, samplePlanKey = null, auditSeed = null, auditName = "",
     } = setup;
 
+    // A degree audit PDF always becomes a NEW plan, never merged into the one
+    // already open: createPlan writes the whole slot (cohort, programs and
+    // courses together) before switching to it, so the open plan is untouched
+    // and nothing has to wait for a timeline to flush. A failed write leaves
+    // setup open rather than dismissing it over a plan that was not made.
+    if (auditSeed) {
+      const id = createPlan(auditName, { entSem, entYear, gradSem, gradYear, studentType: st }, null, {
+        major: mj, major2: mj2, conc: cc, conc2: cc2, minor1: mn1, minor2: mn2,
+        placements: auditSeed.placements ?? {},
+        grades: auditSeed.grades ?? {},
+        shOverrides: auditSeed.shOverrides ?? {},
+      });
+      if (!id) return;
+    } else {
     // Apply to the live current plan; the auto-save effect persists it.
     setStudentTypeRaw(st);            try { localStorage.setItem(key("student-type"), st);      } catch {}
     if (entSem)  { setPlanEntSem(entSem);    try { localStorage.setItem(key("ent-sem"),  entSem);  } catch {} }
@@ -4461,6 +4478,7 @@ const { locale, setLocale, locales, t } = useLanguage();
     // timeline exists. Applying here would file a four-year plan against
     // whatever dates the app happened to boot with.
     if (samplePlan) setPendingSamplePlan({ plan: samplePlan, programKey: samplePlanKey });
+    }
 
     try { localStorage.setItem(key("seen-cohort-setup"), "1"); } catch {}
     setShowCohortSetup(false);
@@ -5005,6 +5023,7 @@ const { locale, setLocale, locales, t } = useLanguage();
     setStudentType,
     showNewPlanModal, setShowNewPlanModal,
     newPlanInitialType, setNewPlanInitialType,
+    newPlanAudit, setNewPlanAudit,
     placedOut: pvPlacedOut, setPlacedOut,
     // MCP / AI assistant
     mcpProposals,

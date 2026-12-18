@@ -21,6 +21,7 @@ import YearStepper            from "./YearStepper.jsx";
 import { NUM_YEARS }          from "../core/constants.js";
 import { cohortCatalogYear } from "../data/programPaths.js";
 import { sampleplanOffer, variantsFor, describeTemplate } from "../core/planTemplate.js";
+import { readAuditFiles, useAuditPlan, AuditImportSummary } from "./AuditImport.jsx";
 
 const MAX_GRAD_YEAR = 2040;
 const GRAD_YEARS    = 2;
@@ -55,6 +56,34 @@ export default function OnboardingModal() {
 
   const isGrad     = studentType === "graduate";
   const maxEntYear = new Date().getFullYear() + 1;
+
+  // ── A degree audit PDF, if the student brings one ───────────────
+  // It PREFILLS the questions this setup already asks (student type, cohort,
+  // programs) and its courses fill the plan on Finish. Nothing new is asked.
+  const [auditRecord, setAuditRecord] = useState(null);
+  const [auditError,  setAuditError]  = useState(null);
+  const auditFileRef = useRef(null);
+  const auditAsRead = useAuditPlan(auditRecord);
+  const auditPlan   = useAuditPlan(auditRecord, {
+    entry: { sem: entSem, year: entYear }, grad: { sem: gradSem, year: gradYear },
+  });
+  useEffect(() => {
+    if (!auditAsRead) return;
+    const d = auditAsRead.data;
+    setStudentType(auditAsRead.studentType);
+    setEntSem(d.entSem); setEntYear(d.entYear);
+    setGradSem(d.gradSem); setGradYear(d.gradYear);
+    setMajor(d.major); setMajor2(d.major2); setShowMajor2(!!d.major2);
+    setMinor1(d.minor1); setMinor2(d.minor2);
+  }, [auditAsRead]);
+  const pickAudit = async (e) => {
+    const files = [...(e.target.files ?? [])];
+    e.target.value = "";
+    if (!files.length) return;
+    const res = await readAuditFiles(files);
+    if (res.ok) { setAuditError(null); setAuditRecord(res.record); }
+    else setAuditError(res.errorKey);
+  };
 
   const majorGroups = useMemo(
     () => isGrad ? majorRequirements.getGradMajorOptionGroups(cohortCatalogYear(entSem, entYear))
@@ -152,10 +181,20 @@ export default function OnboardingModal() {
    */
   const setup  = (withSamplePlan = true) => ({
     studentType, entSem, entYear, gradSem, gradYear, major, major2, minor1, minor2, conc: "",
+    // The audit's courses, placed against the cohort chosen here. They go into
+    // a NEW plan (finishOnboarding), never into the one already open.
+    ...(withSamplePlan && auditPlan
+      ? { auditName: auditPlan.name || t("auditImport.defaultName"),
+          auditSeed: {
+          placements: auditPlan.data.placements,
+          grades: auditPlan.data.grades,
+          shOverrides: auditPlan.data.shOverrides,
+        } }
+      : {}),
     // Handed to finishOnboarding rather than applied here: the cohort this plan
     // has to be laid out against is set by that same call, so applying from the
     // modal would use the PREVIOUS timeline.
-    ...(withSamplePlan && samplePlanOffer.offer && useSamplePlan && chosenVariant
+    ...(withSamplePlan && !auditPlan && samplePlanOffer.offer && useSamplePlan && chosenVariant
       ? { samplePlan: chosenVariant, samplePlanKey: major }
       : {}),
   });
@@ -222,6 +261,31 @@ export default function OnboardingModal() {
             <div style={{ marginBottom: 18 }}>
               <div id="onboarding-title" style={titleText}>{t("onboard.cohort.title", { app: institution.appName })}</div>
               <div style={subText}>{t("onboard.cohort.sub")}</div>
+            </div>
+
+            {/* ── Start from a degree audit PDF ── */}
+            <div style={{ marginBottom: 16 }}>
+              <input ref={auditFileRef} type="file" accept="application/pdf,.pdf" multiple
+                style={{ display: "none" }} onChange={pickAudit} />
+              {auditPlan ? (
+                <AuditImportSummary result={auditPlan} size={14} onRemove={() => setAuditRecord(null)} />
+              ) : (
+                <div style={{
+                  display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 9,
+                  border: "1px solid var(--border-2)", background: "var(--bg-surface-2)",
+                }}>
+                  <span style={{ flex: 1, fontSize: 14, color: "var(--text-3)", lineHeight: 1.45 }}>
+                    {t("auditImport.pickHelp")}
+                  </span>
+                  <button onClick={() => auditFileRef.current?.click()} style={{
+                    flexShrink: 0, fontSize: 14, fontWeight: 600, padding: "7px 12px", borderRadius: 7, cursor: "pointer",
+                    background: "var(--link-bg)", border: "1px solid var(--link-1)", color: "var(--link-1)",
+                  }}>{t("auditImport.pick")}</button>
+                </div>
+              )}
+              {auditError && (
+                <div style={{ fontSize: 14, color: "var(--error)", marginTop: 6 }}>{t(auditError)}</div>
+              )}
             </div>
 
             <div style={{ marginBottom: 16 }}>
@@ -344,7 +408,9 @@ export default function OnboardingModal() {
                 Loading one would hand the student four full years to
                 dismantle. Combined majors ("X and Y") are a single program
                 and are unaffected. ── */}
-            {samplePlanOffer.offer && (
+            {/* Not offered over an imported audit: the student already has a
+                plan, and the two would land on the same terms. */}
+            {samplePlanOffer.offer && !auditPlan && (
               <div style={{
                 marginTop: 14, padding: "12px 14px", borderRadius: 9,
                 border: "1px solid var(--border-2)", background: "var(--bg-surface-2)",

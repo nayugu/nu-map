@@ -118,12 +118,21 @@ test("audit page: catalog year, audit code, minors and concentrations", () => {
     [["minor", "Music", "MUSC-MIN"], ["concentration", "Artificial Intelligence", "AI-CONC"]]);
 });
 
-test("audit page: requirement prose that names courses is not mistaken for data", () => {
+test("audit page: prose naming a course is LISTED, never read as a take", () => {
   // "Students who place out of CS 2000 and CS 2001" and "CS 2000 & 2001,2800"
-  // name courses, but neither is a take; neither may be surfaced as an
-  // unreadable course line, or the review drowns in false alarms.
+  // name courses but are not takes. They used to be hidden so the list would
+  // not fill with false alarms; that same rule let a real course line with no
+  // hours vanish. A code we did not read is now always shown: a stray sentence
+  // costs a glance, a silently lost course costs the student. (Measured on a
+  // real audit page: 3 such lines against 34 takes.)
   const r = parseAuditText(AUDIT_PAGE);
-  assert.deepEqual(r.unread, []);
+  assert.ok(r.unread.length > 0 && r.unread.every(u => /[A-Z]{2,4} \d{4}/.test(u.text)));
+  assert.ok(r.takes.every(t => t.code.number !== "2000" || t.grade), "prose must never become a take");
+});
+
+test("a course line in an unfamiliar shape, with no hours, is listed, not dropped", () => {
+  const r = parseAuditText([...SAMPLE_PLAN_LINES, "CS 4100 Artificial Intelligence"]);
+  assert.ok(r.unread.some(u => u.text.includes("CS 4100")));
 });
 
 test("both sources concatenated read as one record", () => {

@@ -5,6 +5,7 @@ import YearStepper       from "./YearStepper.jsx";
 import { NUM_YEARS }     from "../core/constants.js";
 import { folderPath }    from "../core/planFolders.js";
 import { FolderIcon }    from "./PlanTree.jsx";
+import { useAuditPlan, AuditImportSummary } from "./AuditImport.jsx";
 
 const MAX_GRAD_YEAR = 2040;
 const GRAD_YEARS    = 2;
@@ -15,6 +16,7 @@ export default function NewPlanModal({ open, onClose }) {
     semOrd, cohortChoices, cohortTermKey, cohortDuration, createPlan, studentType: activeStudentType,
     newPlanInitialType, setNewPlanInitialType,
     newPlanFolderId, setNewPlanFolderId, planTree,
+    newPlanAudit, setNewPlanAudit,
   } = usePlanner();
   const { t } = useLanguage();
 
@@ -28,10 +30,29 @@ export default function NewPlanModal({ open, onClose }) {
   const nameRef    = useRef(null);
   const maxEntYear = new Date().getFullYear() + 1;
 
-  // Seed local state from the active plan's cohort every time the modal opens.
+  // A degree audit read from a PDF (Input/Output or the Plan Library). It
+  // PREFILLS this same form from what the audit says; the student can change
+  // any of it, and the courses are re-placed against the cohort they settle
+  // on. `auditAsRead` is the audit's own reading, used only to seed the form.
+  const auditAsRead = useAuditPlan(open ? newPlanAudit : null);
+  const auditPlan   = useAuditPlan(open ? newPlanAudit : null, {
+    entry: { sem: entSem, year: entYear }, grad: { sem: gradSem, year: gradYear },
+  });
+
+  // Seed local state from the active plan's cohort every time the modal opens
+  // (or from the audit, when there is one).
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!open) return;
+    if (auditAsRead) {
+      const d = auditAsRead.data;
+      setName(auditAsRead.name || t("auditImport.defaultName"));
+      setStudentType(auditAsRead.studentType);
+      setLocalEntSem(d.entSem); setLocalEntYear(d.entYear);
+      setLocalGradSem(d.gradSem); setLocalGradYear(d.gradYear);
+      setTimeout(() => nameRef.current?.focus(), 0);
+      return;
+    }
     setName("");
     const seedType = newPlanInitialType ?? activeStudentType;
     const defaultYears = seedType === "graduate" ? GRAD_YEARS : NUM_YEARS;
@@ -46,7 +67,7 @@ export default function NewPlanModal({ open, onClose }) {
 
   // Closing must clear the destination folder, or the NEXT plan created from
   // the header would silently land in whatever folder was targeted last.
-  const dismiss = () => { setNewPlanFolderId(null); onClose(); };
+  const dismiss = () => { setNewPlanFolderId(null); setNewPlanAudit(null); onClose(); };
 
   // Escape to dismiss
   useEffect(() => {
@@ -75,7 +96,15 @@ export default function NewPlanModal({ open, onClose }) {
 
   const submit = () => {
     if (!canCreate) return;
-    createPlan(name.trim(), { entSem, entYear, gradSem, gradYear, studentType }, newPlanFolderId);
+    // The audit's courses and programs, without its cohort fields: the cohort
+    // is the one on this form, and the plan was built against it.
+    let seed = null;
+    if (auditPlan) {
+      const { version, entSem: _e, entYear: _ey, gradSem: _g, gradYear: _gy, studentType: _st, ...rest } = auditPlan.data;
+      seed = rest;
+    }
+    const id = createPlan(name.trim(), { entSem, entYear, gradSem, gradYear, studentType }, newPlanFolderId, seed);
+    if (seed && !id) return; // the write failed and createPlan has said so
     dismiss();
   };
 
@@ -106,14 +135,14 @@ export default function NewPlanModal({ open, onClose }) {
         onClick={e => e.stopPropagation()}
         style={{
           background: "var(--bg-surface)", border: "1px solid var(--border-2)",
-          borderRadius: 12, maxWidth: 290, width: "100%",
+          borderRadius: 12, maxWidth: auditPlan ? 340 : 290, width: "100%",
           padding: "16px 16px 14px", boxShadow: "var(--shadow-modal)",
           color: "var(--text-2)", fontFamily: "'Inter', system-ui, sans-serif",
         }}
       >
         {/* Title */}
         <div style={{ fontSize: 13, fontWeight: 800, color: "var(--text-1)", marginBottom: destination ? 4 : 14 }}>
-          {t("header.plan.new.title")}
+          {t(auditPlan ? "auditImport.titleNew" : "header.plan.new.title")}
         </div>
         {destination && (
           <div style={{ fontSize: 9, color: "var(--text-5)", marginBottom: 12, display: "flex", alignItems: "center", gap: 4 }}>
@@ -233,6 +262,12 @@ export default function NewPlanModal({ open, onClose }) {
             : <span style={{ color: "var(--success)" }}>{t(duration.summer ? "header.cohort.duration.summer" : "header.cohort.duration", { yrs: duration.years })}</span>
           }
         </div>
+
+        {auditPlan && (
+          <div style={{ marginBottom: 12 }}>
+            <AuditImportSummary result={auditPlan} showPrograms size={10} />
+          </div>
+        )}
 
         {/* Create button */}
         <button

@@ -139,11 +139,15 @@ const toNum = (s) => (s == null || s === "" ? null : parseFloat(s));
 
 /**
  * Does an unread line look like a course record we failed to understand?
- * A code alone is prose ("students who place out of CS 2000…"); a code next
- * to a credit figure is data.
+ * ANY line naming a course code. Codes are exact, so a code we did not read is
+ * a course the student would lose without being told. The rule used to also
+ * demand a credit figure, to keep prose ("students who place out of CS 2000…")
+ * out of the list; that made a course line in an unfamiliar shape with no hours
+ * vanish silently, which is the expensive failure. A stray sentence in the list
+ * costs a glance. Measured on the one real plan export: 0 lines either way.
  */
 function looksLikeRecord(text) {
-  return CODE_RE.test(text) && /\b\d+\.\d+\b|\bHours?\b/i.test(text);
+  return CODE_RE.test(text);
 }
 
 /**
@@ -165,6 +169,8 @@ function looksLikeRecord(text) {
  *   ignored: {line: number, text: string, reason: string}[],
  *   unread: {line: number, text: string}[],   // course-shaped lines we could not read
  *   unreadCount: number,                       // every unclassified line, shown or not
+ *   lines: {line: number, text: string|null,   // every non-blank line, in order
+ *           kind: 'course'|'repeat'|'title'|'heading'|'header'|'withheld'|'skipped'|'unread'|'hidden'}[],
  * }} AuditRecord
  */
 export function parseAuditText(input) {
@@ -173,6 +179,7 @@ export function parseAuditText(input) {
     sources: { planExport: false, auditPage: false },
     header: { printed: null, planName: null, programs: [], minors: [], concentrations: [], catalogYear: null, auditCode: null },
     completed: [], terms: [], takes: [], requirements: [], ignored: [], unread: [], unreadCount: 0,
+    lines: [],
   };
 
   /** 'header' | 'record' | 'term' | 'unknown-section' | 'audit' */
@@ -188,7 +195,13 @@ export function parseAuditText(input) {
   const unread = (lineNo, text, suspicious) => {
     rec.unreadCount++;
     if (suspicious) rec.unread.push({ line: lineNo, text });
+    mark(lineNo, suspicious ? "unread" : "hidden", suspicious ? text : null);
   };
+  // Every line, in document order, as the importer read it — what "Show the
+  // PDF as read" draws. The same privacy rule as `unread`: a line nothing
+  // classifies and that names no course keeps NO text (`hidden`), because it
+  // can never be a course this importer could take and it may be the name.
+  const mark = (line, kind, text) => { rec.lines.push({ line, kind, text }); };
 
   const takeKeys = new Set();
 
@@ -207,7 +220,7 @@ export function parseAuditText(input) {
         && !/Sub-Requirement|^Course List:|^ADVISOR USE:/i.test(text);
       if (isTitle) {
         if (t) t.title = text;
-        if (t || wasSkip) continue;
+        if (t || wasSkip) { mark(lineNo, "title", text); continue; }
       }
     }
 
@@ -238,9 +251,10 @@ export function parseAuditText(input) {
       // The audit repeats a take under every requirement it counts toward;
       // the take is one fact however many times it is printed.
       const key = `${take.termCode}|${subj}${num}|${hours}|${grade}|${flags.join(",")}`;
-      if (takeKeys.has(key)) { lastTake = null; skipTitle = true; continue; }
+      if (takeKeys.has(key)) { lastTake = null; skipTitle = true; mark(lineNo, "repeat", text); continue; }
       takeKeys.add(key);
       rec.takes.push(take);
+      mark(lineNo, "course", text);
       lastTake = take.title ? null : take;
       if (mode === "header") mode = "audit";
       continue;
@@ -256,6 +270,7 @@ export function parseAuditText(input) {
       };
       rec.terms.push(term);
       mode = "term";
+      mark(lineNo, "heading", text);
       continue;
     }
 
@@ -265,7 +280,12 @@ export function parseAuditText(input) {
       const key = HEADER_KEYS.find(([re]) => re.test(squash(m[1])))?.[1];
       const value = m[2].trim();
       if (key) {
-        if (key === "__personal") { rec.ignored.push({ line: lineNo, text: `${m[1].trim()}: (withheld)`, reason: "personal" }); continue; }
+        if (key === "__personal") {
+          rec.ignored.push({ line: lineNo, text: `${m[1].trim()}: (withheld)`, reason: "personal" });
+          mark(lineNo, "withheld", `${m[1].trim()}:`);
+          continue;
+        }
+        mark(lineNo, "header", text);
         if (key === "printed") rec.header.printed = parsePrinted(value);
         else if (key === "planName") rec.header.planName = value || null;
         else if (key === "program") { if (value) rec.header.programs.push(value); }
@@ -279,8 +299,8 @@ export function parseAuditText(input) {
       }
     }
 
-    if (RECORD_SECTION.test(squash(text))) { mode = "record"; rec.sources.planExport = true; continue; }
-    if (ANY_COURSE_SECTION.test(text)) { mode = "unknown-section"; unknownSection = text; continue; }
+    if (RECORD_SECTION.test(squash(text))) { mode = "record"; rec.sources.planExport = true; mark(lineNo, "heading", text); continue; }
+    if (ANY_COURSE_SECTION.test(text)) { mode = "unknown-section"; unknownSection = text; mark(lineNo, "heading", text); continue; }
 
     // ── Requirement headings (audit page): minors and concentrations ─────
     m = /^Requirement:\s*(.*?)(?:\s+Requirement\b.*)?$/i.exec(text);
@@ -293,6 +313,7 @@ export function parseAuditText(input) {
           rec.requirements.push({ kind, title: titleCase(mm[2]), code: mm[3] ?? null, line: lineNo });
         }
       }
+      mark(lineNo, "heading", text);
       continue;
     }
 
@@ -301,8 +322,8 @@ export function parseAuditText(input) {
     if (m) {
       const [, subj, num, hours, title] = m;
       const course = { code: codeOf(subj, num), hours: parseFloat(hours), title: title.trim(), line: lineNo };
-      if (mode === "record") { rec.completed.push(course); continue; }
-      if (mode === "term" && term) { term.courses.push(course); rec.sources.planExport = true; continue; }
+      if (mode === "record") { rec.completed.push(course); mark(lineNo, "course", text); continue; }
+      if (mode === "term" && term) { term.courses.push(course); rec.sources.planExport = true; mark(lineNo, "course", text); continue; }
       // A course under a heading we do not recognise, or outside any section,
       // is exactly the variant this importer has never seen: shown, not guessed.
       unread(lineNo, mode === "unknown-section" ? `${unknownSection} ${text}` : text, true);
@@ -311,6 +332,7 @@ export function parseAuditText(input) {
     m = PLAN_NONCOURSE.exec(text);
     if (m && (mode === "record" || mode === "term")) {
       rec.ignored.push({ line: lineNo, text, reason: "no-course-code" });
+      mark(lineNo, "skipped", text);
       continue;
     }
 

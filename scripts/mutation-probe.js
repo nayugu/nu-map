@@ -83,8 +83,7 @@ const PREREQ_TEST   = "cd test/unit      && node --test prereq-parse.test.js";
 const AUDIT_PDF     = "src/core/auditImport/pdfText.js";
 const AUDIT_PARSE   = "src/core/auditImport/auditParse.js";
 const AUDIT_PLAN    = "src/core/auditImport/auditToPlan.js";
-const AUDIT_ABBR    = "src/core/auditImport/abbrevMatch.js";
-const AUDIT_TESTS   = "cd test/unit      && node --test audit-import-pdf.test.js audit-import-parse.test.js audit-import-plan.test.js";
+const AUDIT_TESTS   = "cd test/unit      && node --test audit-import-pdf.test.js audit-import-parse.test.js audit-import-plan.test.js audit-import-readview.test.js";
 // A BROWSER command, because the ranking it guards is a React useMemo and
 // nothing in Node evaluates a component body. Slow (it rebuilds), so these
 // mutants are worth running with --only rather than in every sweep.
@@ -986,33 +985,68 @@ const MUTANTS = [
     run: [PROGRAMS_ARE_PROGRAMS] },
 
   // ── Degree audit import (docs/degree-audit-import-design.md) ────
-  // The importer's whole risk is a placement in a begun term, which the
-  // planner reads as TAKEN. Each mutant restores one way of making that, or
-  // one way of losing a course, or of leaking the student's identity.
-  { name: "audit-import: a stale planned course in a begun term is placed after all",
+  // The importer brings COURSES only, by exact code. Each mutant restores one
+  // way of losing a course silently, placing one that is not a course, or
+  // leaking the student's identity.
+  { name: "audit-import: a code the catalog lacks vanishes without being listed",
     file: AUDIT_PLAN,
-    from: "    if (begun(season, p.year)) {",
-    to:   "    if (false) {",
+    from: "    if (!unknownCodes.includes(key)) unknownCodes.push(key);",
+    to:   "    void key;",
     run: [AUDIT_TESTS] },
-  { name: "audit-import: a planned retake of a course already taken is planned again",
+  { name: "audit-import: a co-op is placed as a course",
     file: AUDIT_PLAN,
-    from: "    if (recordIds.has(id) && !repeatable && !options.keepPlannedRepeats) {",
-    to:   "    if (false) {",
+    from: "  const isWork = (id) => !!courseMap[id]?.coop;",
+    to:   "  const isWork = (id) => false;",
     run: [AUDIT_TESTS] },
-  { name: "audit-import: an unresolved code vanishes without a report",
+  { name: "audit-import: a retake overwrites the first take",
     file: AUDIT_PLAN,
-    from: "      note(\"unresolved\", {",
-    to:   "      void (\"unresolved\", {",
+    from: "    const pid = n === 1 ? id : `${id}#${n}`;",
+    to:   "    const pid = id;",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: one course printed twice in a term becomes two",
+    file: AUDIT_PLAN,
+    from: "    if (placedIn.has(`${id}|${semId}`) && semId !== INCOMING) return null; // the same course, printed twice\n",
+    to:   "",
     run: [AUDIT_TESTS] },
   { name: "audit-import: transfer credit lands in the term it was posted",
     file: AUDIT_PLAN,
-    from: "    if (t.transfer) {\n      semId = INCOMING;\n    } else if (t.season) {",
-    to:   "    if (t.season) {",
+    from: "place(t.id, t.transfer ? null : placeable(t.season), t.year)",
+    to:   "place(t.id, placeable(t.season), t.year)",
     run: [AUDIT_TESTS] },
-  { name: "audit-import: a fall co-op reaches back before the entry term",
+  { name: "audit-import: the student's chosen entry term is ignored",
     file: AUDIT_PLAN,
-    from: "        if (ord(before.season, before.year) >= entryOrd\n            && shIn(",
-    to:   "        if (shIn(",
+    from: "  if (entryOpt?.sem && entryOpt?.year) entry =",
+    to:   "  if (false) entry =",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: the read view drops a line kind it does not know",
+    file: "src/core/auditImport/readView.js",
+    from: "      default:         rows.push({ tone: \"left\", text: l.text ?? null, note: note(\"auditImport.to.unread\") });",
+    to:   "      default:         break;",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: the read view loses the lines with no course code",
+    file: "src/core/auditImport/readView.js",
+    from: "    if (hidden) rows.push(",
+    to:   "    if (false) rows.push(",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: a hidden line keeps its text (it may be the student's name)",
+    file: AUDIT_PARSE,
+    from: "mark(lineNo, suspicious ? \"unread\" : \"hidden\", suspicious ? text : null);",
+    to:   "mark(lineNo, suspicious ? \"unread\" : \"hidden\", text);",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: a course line the plan's window moved still claims its term",
+    file: AUDIT_PLAN,
+    from: "    if (semId === INCOMING) return { ...l, to: \"incoming\" };\n",
+    to:   "",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: an unknown planned code gets no decision on its line",
+    file: AUDIT_PLAN,
+    from: "    if (!id) { skip(p.line, \"unknown\"); continue; }",
+    to:   "    if (!id) continue;",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: a placement outside the plan's window stays there",
+    file: AUDIT_PLAN,
+    from: "  for (const [pid, semId] of Object.entries(placements)) if (!window.has(semId)) placements[pid] = INCOMING;\n",
+    to:   "",
     run: [AUDIT_TESTS] },
   { name: "audit-import: a 0.0-hour duplicate overrides the course's credit",
     file: AUDIT_PLAN,
@@ -1043,11 +1077,6 @@ const MUTANTS = [
     file: AUDIT_PDF,
     from: "    if (t) runs.push({ x: m[4], y: m[5], xEnd: e[4],",
     to:   "    if (t) runs.push({ x: m[4], y: m[5],",
-    run: [AUDIT_TESTS] },
-  { name: "audit-import: a number in a title is matched as an abbreviation",
-    file: AUDIT_ABBR,
-    from: "  if (/^\\d+$/.test(a) || /^\\d+$/.test(f)) return a === f;\n",
-    to:   "",
     run: [AUDIT_TESTS] },
 ];
 
