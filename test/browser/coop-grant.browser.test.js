@@ -39,6 +39,8 @@ const up = await reachable(APP);
 const PROGRAMS = {
   msis: "../../data/northeastern/programs/graduate/2026/engineering/information_systems_msis_(boston)/requirements.json",
   ib:   "../../data/northeastern/programs/undergraduate/2026/business/international_business_bsib_(boston)/requirements.json",
+  polsBA2027: "../../data/northeastern/programs/undergraduate/2027/social-sciences-humanities/political_science_ba_(boston)/requirements.json",
+  polsBS2026: "../../data/northeastern/programs/undergraduate/2026/social-sciences-humanities/political_science_bs_(boston)/requirements.json",
 };
 
 describe("browser · a work term registers its program's course", { skip: up ? false : `no dev server at ${APP}` }, () => {
@@ -209,6 +211,27 @@ describe("browser · a work term registers its program's course", { skip: up ? f
     assert.equal(counterAfter(t, "International Experiential Learning"), "1/1");
     assert.equal(counterAfter(t, "Business Experiential Learning"), "1/1");
   });
+
+  // Political Science's Experiential Learning Requirement is one POLS course OR
+  // a co-op. It used to render as two rows, so a student on co-op saw the course
+  // row stay unmet beside a "Co-op or Study Abroad" row that could never tick.
+  // Both editions, BA and BS, because both were affected and the 2026 records
+  // were corrected by hand rather than by a re-scrape.
+  for (const [label, major] of [["BA 2027", "polsBA2027"], ["BS 2026", "polsBS2026"]]) {
+    test(`Political Science ${label}: one experiential row, and a co-op recorded as COOP 3945 meets it`, async () => {
+      const EXP = "Political Science Experiential Learning Requirement";
+      const none   = await panelText({ major: PROGRAMS[major] });
+      const coopd  = await panelText({ major: PROGRAMS[major], workTerms: coop({ courseId: "COOP3945" }) });
+      const course = await panelText({ major: PROGRAMS[major], placements: { POLS4910: "fall2026" } });
+      const blank  = await panelText({ major: PROGRAMS[major], workTerms: coop() });
+
+      assert.ok(!/Co-op or Study Abroad/.test(none), "the codeless co-op row is still rendered");
+      assert.equal(counterAfter(none,   EXP), "0/1");
+      assert.equal(counterAfter(coopd,  EXP), "1/1", "a co-op recorded as COOP 3945 did not meet it");
+      assert.equal(counterAfter(course, EXP), "1/1", "the course route stopped working");
+      assert.equal(counterAfter(blank,  EXP), "0/1", "a co-op with no course chosen ticked it");
+    });
+  }
 
   // ── the bank search: what is hidden, and what only LOOKED hidden ──
   //
