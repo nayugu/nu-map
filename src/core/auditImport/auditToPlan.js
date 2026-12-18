@@ -366,9 +366,20 @@ export function isGraduateDegree(degree) {
 }
 
 /**
- * Programs a printed title can mean, best first. Name and campus must agree;
- * the degree only narrows, because the two systems spell it differently
- * (uAchieve "BS", catalog "BSCS").
+ * Whether a degree token is positively an undergraduate degree: a bachelor's
+ * (BS, BA, BSCS, BArch…, or spelled out) or PharmD, which NEU enters from
+ * high school. Unknown → false, the counterpart of `isGraduateDegree`, so a
+ * token that is neither filters nothing.
+ */
+export function isUndergradDegree(degree) {
+  const d = String(degree ?? "");
+  return /^b[a-z]{1,6}$/.test(d) || d === "pharmd" || /^bachelor/.test(d);
+}
+
+/**
+ * Programs a printed title can mean, best first. Name, campus and LEVEL
+ * (graduate or not) must agree; the exact degree only narrows, because the
+ * two systems spell it differently (uAchieve "BS", catalog "BSCS").
  */
 export function matchProgram(raw, programs) {
   const want = splitProgramTitle(raw);
@@ -389,6 +400,19 @@ export function matchProgram(raw, programs) {
       if (!campusOk(have)) return false;
       const n = compact(have.name), d = compact(have.degree ?? "");
       return w === d + n || w === n + d || w === n;
+    });
+  }
+  // The LEVEL is a hard filter, not a preference: "MS Computer Science" must
+  // never land on the BS just because the BS is the only name that matched.
+  // Applied only when the audit's degree is positively one or the other; an
+  // unfamiliar token ("CERT") filters nothing rather than guessing.
+  const wantLevel = isGraduateDegree(want.degree) ? "graduate" : isUndergradDegree(want.degree) ? "undergrad" : null;
+  if (wantLevel) {
+    same = same.filter(p => {
+      const hd = splitProgramTitle(p.name).degree;
+      const have = p.studentType
+        ?? (isGraduateDegree(hd) ? "graduate" : isUndergradDegree(hd) ? "undergrad" : null);
+      return !have || have === wantLevel;
     });
   }
   if (same.length <= 1 || !want.degree) return same;

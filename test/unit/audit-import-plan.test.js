@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseAuditText } from "../../src/core/auditImport/auditParse.js";
-import { buildPlanFromAudit, matchProgram, splitProgramTitle, isGraduateDegree } from "../../src/core/auditImport/auditToPlan.js";
+import { buildPlanFromAudit, matchProgram, splitProgramTitle, isGraduateDegree, isUndergradDegree } from "../../src/core/auditImport/auditToPlan.js";
 import calendar from "../../src/adapters/northeastern/calendar.js";
 import { buildCohortSemesters, cohortOrd } from "../../src/core/semGrid.js";
 import { SAMPLE_PLAN_LINES } from "../helpers/syntheticPdf.js";
@@ -254,8 +254,33 @@ test("LEVEL: graduate vs undergraduate comes from the matched program, else from
   assert.equal(as("Underwater Basketweaving").studentType, "undergrad");
   assert.equal(as("Underwater Basketweaving, MS (Boston)").data.major, "");
   for (const d of ["ms", "mba", "med", "mscs", "phd", "edd", "dnp", "jd", "llm", "masterofscience"]) assert.ok(isGraduateDegree(d), d);
+  for (const d of ["bs", "ba", "bscs", "barch", "bachelorofscience", "pharmd"]) assert.ok(isUndergradDegree(d), d);
+  for (const d of ["ms", "minor", "cert", "", null, "b"]) assert.ok(!isUndergradDegree(d), String(d));
   // "minor" starts with m; PharmD is NEU's six-year undergraduate entry.
   for (const d of ["bs", "bscs", "ba", "minor", "pharmd", "", null, "m"]) assert.ok(!isGraduateDegree(d), String(d));
+});
+
+// The bug: the degree only NARROWED a choice, so a title whose name matched
+// exactly one program took it whatever its level — an MS audit imported as
+// the BS, an undergraduate plan with an undergraduate graduation date.
+test("LEVEL: an MS never matches a BS, nor a BS an MS, even as the only name that matches", () => {
+  const bsOnly = [{ name: "Computer Science, BSCS (Boston)", path: "u/2026/cs", kind: "major", studentType: "undergrad" }];
+  const msOnly = [{ name: "Computer Science, MS (Boston)", path: "g/2026/cs-ms", kind: "major", studentType: "graduate" }];
+  assert.deepEqual(matchProgram("MS Computer Science (Boston)", bsOnly), []);
+  assert.deepEqual(matchProgram("Computer Science, PhD (Boston)", bsOnly), []);
+  assert.deepEqual(matchProgram("BS Computer Science (Boston)", msOnly), []);
+  // Same level still matches across spellings, and so does an untyped option.
+  assert.equal(matchProgram("BS Computer Science (Boston)", bsOnly).length, 1);
+  assert.equal(matchProgram("MS Computer Science (Boston)", msOnly).length, 1);
+  assert.equal(matchProgram("MS Computer Science (Boston)", [{ name: "Computer Science, MS (Boston)", path: "x", kind: "major" }]).length, 1);
+  // A degree we cannot place filters nothing, and no degree at all filters nothing.
+  assert.equal(matchProgram("CERT Computer Science (Boston)", bsOnly).length, 1);
+  assert.equal(matchProgram("Computer Science (Boston)", msOnly).length, 1);
+  // End to end: the unmatched MS is still graduate, and no BS is chosen for it.
+  const r = buildPlanFromAudit(parseAuditText([`Program: MS Computer Science (Boston)`, ...SAMPLE_PLAN_LINES.slice(6)]),
+    { courseMap, calendar, programs: [...PROGRAMS, ...bsOnly] });
+  assert.equal(r.data.major, "");
+  assert.equal(r.studentType, "graduate");
 });
 
 test("UNREAD: a line that looks like a course but did not parse is reported, not dropped", () => {
