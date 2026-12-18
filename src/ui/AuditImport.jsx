@@ -145,12 +145,17 @@ export function AuditImportSummary({ result, showPrograms = false, onRemove = nu
               the Create button off the screen. */}
           <div role="list" tabIndex={0} style={{
             fontFamily: MONO, color: "var(--text-2)", marginTop: 3,
-            wordBreak: "break-word", maxHeight: "9em", overflowY: "auto", overscrollBehavior: "contain",
+            maxHeight: "9em", overflowY: "auto", overscrollBehavior: "contain",
             padding: "3px 6px", borderRadius: 5, border: "1px solid var(--border-2)", background: "var(--bg-surface)",
           }}>
             {missing.map((m, i) => (
               <div key={i} role="listitem" style={{ display: "flex", gap: 10, alignItems: "baseline" }}>
-                <span style={{ flex: 1, minWidth: 0 }}>{m.text}</span>
+                {/* One line per row, cut with "…" and whole on hover: wrapped,
+                    a long line looked like two entries. Nothing is lost by it:
+                    the code leads the line, Copy list copies it whole, and the
+                    read view shows it whole. "…" rather than a fade, because a
+                    fade can pass for the text really ending there. */}
+                <span title={m.text} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{m.text}</span>
                 <span style={{ flexShrink: 0, fontFamily: "'Inter', system-ui, sans-serif", fontSize: "0.85em", color: "var(--text-4)" }}>{t(m.why)}</span>
               </div>
             ))}
@@ -246,7 +251,10 @@ export function AuditReadView({ result, onClose }) {
               display: "flex", gap: 12, alignItems: "baseline", borderRadius: 4,
               padding: "3px 6px", paddingInlineStart: r.indent ? 18 : 6, ...TONE[r.tone],
             }}>
-              <span style={{ flex: 1, minWidth: 0, wordBreak: "break-word", fontStyle: r.text == null ? "italic" : undefined }}>
+              {/* The full account, so a long line wraps rather than being cut;
+                  the hanging indent keeps a continuation visibly part of its
+                  own row instead of looking like the next line of the PDF. */}
+              <span style={{ flex: 1, minWidth: 0, wordBreak: "break-word", paddingInlineStart: "2ch", textIndent: "-2ch", fontStyle: r.text == null ? "italic" : undefined }}>
                 {r.code ? (
                   // The code and the title AS PRINTED: evidence of what was
                   // read, so an abbreviated or wrong title stays visible.
@@ -257,7 +265,7 @@ export function AuditReadView({ result, onClose }) {
                   // Amber stays reserved for what went wrong.
                   <span style={skipped(r) ? { textDecoration: "line-through", opacity: 0.75 } : undefined}>
                     {/* Monospace, so codes line up in a column whatever their width. */}
-                    <span style={{ fontWeight: skipped(r) ? 400 : 600, display: "inline-block", minWidth: "10ch", marginInlineEnd: 8 }}>{r.code}</span>
+                    <span style={{ fontWeight: skipped(r) ? 400 : 600, display: "inline-block", minWidth: "10ch", marginInlineEnd: 8, textIndent: 0 }}>{r.code}</span>
                     <span style={{ color: r.tone === "dim" ? undefined : "var(--text-2)" }}>{r.title}</span>
                   </span>
                 ) : r.raw ? (
