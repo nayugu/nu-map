@@ -83,6 +83,18 @@ const HEADER_KEYS = [
   [/^audit$/i, "auditCode"],
 ];
 
+const HEADER_FIELD = /^([A-Za-z][A-Za-z ]{1,40}?)\s*:\s*(.*)$/;
+/** A line shaped like one of HEADER_KEYS' fields, whatever its value. */
+const isHeaderField = (text) => {
+  const m = HEADER_FIELD.exec(text);
+  return !!m && HEADER_KEYS.some(([re]) => re.test(squash(m[1])));
+};
+/**
+ * Page chrome that carries the student's name in the same text run: the
+ * audit page prints its logo's alt text glued to the name. Never kept.
+ */
+const IDENTITY_CHROME = /^Identifies\s*School\s*Logo/i;
+
 /** "Completed Courses:" and the sections a variant might print beside it (spaces removed). */
 const RECORD_SECTION = /^(completed|transfer|in-?progress|registered|current|taken|academichistory|prior)[a-z&/-]*courses?:?$|^courses?(completed|taken|inprogress):?$/i;
 const ANY_COURSE_SECTION = /^[A-Za-z][A-Za-z /&-]{2,40}courses?\s*:\s*$/i;
@@ -216,10 +228,16 @@ export function parseAuditText(input) {
     // A title line follows an audit row; anything that parses as something
     // else is not a title, and the row simply keeps an empty one. The title of
     // a repeated row is the same title again, so it is consumed and dropped.
+    // Identity is withheld WHEREVER it appears, before any rule that keeps
+    // text. A header field or the logo line that a reordered PDF puts after
+    // an audit row would otherwise be read as that row's title and kept.
+    if (IDENTITY_CHROME.test(text)) { lastTake = null; skipTitle = false; unread(lineNo, text, false); continue; }
+
     if (lastTake || skipTitle) {
       const t = lastTake; lastTake = null;
       const wasSkip = skipTitle; skipTitle = false;
       const isTitle = !TAKE.test(text) && !/^Requirement:/i.test(text) && !TERM_HEAD.test(text)
+        && !isHeaderField(text)
         && !/Sub-Requirement|^Course List:|^ADVISOR USE:/i.test(text);
       if (isTitle) {
         if (t) t.title = text;

@@ -216,3 +216,51 @@ export const SAMPLE_PLAN_LINES = [
   "- CS  3001 (0.0 Hours) Recitation for CS 3000",
   "- MATH2331 (4.0 Hours) Linear Algebra",
 ];
+
+/**
+ * An invented audit page, as a browser copies it: tab-separated take rows,
+ * each with its title on the next line, under requirement headings. Every
+ * value is made up. The name hides in a line nothing classifies
+ * ("Identifies School Logo…"), which is the case the privacy rule exists for.
+ */
+export const SAMPLE_AUDIT_PAGE = `Skip navigation links.
+Identifies School LogoJane Example
+Audit: CS-B-CSMA-BS
+
+Program: BS Computer Science and Mathematics (Boston)
+Catalog Year: Fall 2025
+Requirement: COMPUTER SCIENCE COURSES (CS-MCORE)\tRequirement Unfulfilled\tCOMPUTER SCIENCE COURSES (CS-MCORE)
+PL  Sub-Requirement Complete with Planned Courses\tCOMPUTER SCIENCE OVERVIEW
+FL24\tCS 1200\t1.00\tS\t\t
+First Year Seminar
+FL25\tCS 1800\t4.00\tA-\t\t
+Discrete Structures
+Complete the following (3) courses with corresponding
+labs. Students who place out of CS 2000 and CS 2001
+will instead substitute 4-5 semester hours.
+Course List:
+CS 2000 & 2001,2800
+SP26\tCS 3100\t0.00\tB\t>X\t
+Program Design & Implemen. 2
+FL28\tCS 3100\t4.00\tPL\tRP\t
+Program Design & Implemen. 2
+FL26\tCS 2800\t4.00\tRG\tIP\t
+Logic and Computation
+S224\tMATH1341\t4.00\tT\t\t
+IB : MATH: ANALYSIS
+Requirement: NUpath\tRequirement\tNUpath
+FL25\tCS 1800\t4.00\tA-\t\t
+Discrete Structures
+S228\tPHIL1101\t4.00\tPL\t>W\t
+Introduction to Philosophy
+Requirement: MINOR IN MUSIC (MUSC-MIN)\tRequirement Unfulfilled\tMINOR IN MUSIC (MUSC-MIN)
+Requirement: CONCENTRATION IN ARTIFICIAL INTELLIGENCE (AI-CONC)\tRequirement Unfulfilled\tx
+Degree Audit Plan: My Plan
+  Spring 202616 Hours
+ Summer Session A 20260 Hours
+RT = In Progress Transfer
+>X = Duplicate Course - credit & GPA removed
+`;
+
+/** The invented student in both samples: none of these may ever be kept. */
+export const SAMPLE_IDENTITY = ["JANE Q EXAMPLE", "Jane Example", "001234567"];

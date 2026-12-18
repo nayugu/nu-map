@@ -8,49 +8,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseAuditText, seasonOf, gradeKind } from "../../src/core/auditImport/auditParse.js";
-import { SAMPLE_PLAN_LINES } from "../helpers/syntheticPdf.js";
+import { SAMPLE_PLAN_LINES, SAMPLE_AUDIT_PAGE } from "../helpers/syntheticPdf.js";
 
 const STUDENT = "JANE Q EXAMPLE";
 const NUID = "001234567";
 
-const AUDIT_PAGE = `Skip navigation links.
-Identifies School LogoJane Example
-Audit: CS-B-CSMA-BS
-
-Program: BS Computer Science and Mathematics (Boston)
-Catalog Year: Fall 2025
-Requirement: COMPUTER SCIENCE COURSES (CS-MCORE)\tRequirement Unfulfilled\tCOMPUTER SCIENCE COURSES (CS-MCORE)
-PL  Sub-Requirement Complete with Planned Courses\tCOMPUTER SCIENCE OVERVIEW
-FL24\tCS 1200\t1.00\tS\t\t
-First Year Seminar
-FL25\tCS 1800\t4.00\tA-\t\t
-Discrete Structures
-Complete the following (3) courses with corresponding
-labs. Students who place out of CS 2000 and CS 2001
-will instead substitute 4-5 semester hours.
-Course List:
-CS 2000 & 2001,2800
-SP26\tCS 3100\t0.00\tB\t>X\t
-Program Design & Implemen. 2
-FL28\tCS 3100\t4.00\tPL\tRP\t
-Program Design & Implemen. 2
-FL26\tCS 2800\t4.00\tRG\tIP\t
-Logic and Computation
-S224\tMATH1341\t4.00\tT\t\t
-IB : MATH: ANALYSIS
-Requirement: NUpath\tRequirement\tNUpath
-FL25\tCS 1800\t4.00\tA-\t\t
-Discrete Structures
-S228\tPHIL1101\t4.00\tPL\t>W\t
-Introduction to Philosophy
-Requirement: MINOR IN MUSIC (MUSC-MIN)\tRequirement Unfulfilled\tMINOR IN MUSIC (MUSC-MIN)
-Requirement: CONCENTRATION IN ARTIFICIAL INTELLIGENCE (AI-CONC)\tRequirement Unfulfilled\tx
-Degree Audit Plan: My Plan
-  Spring 202616 Hours
- Summer Session A 20260 Hours
-RT = In Progress Transfer
->X = Duplicate Course - credit & GPA removed
-`;
+const AUDIT_PAGE = SAMPLE_AUDIT_PAGE;
 
 test("plan export: header, the term-less record, and every term in order", () => {
   const r = parseAuditText(SAMPLE_PLAN_LINES);
@@ -87,6 +50,21 @@ test("PRIVACY: an ID key in any spelling is withheld", () => {
   for (const line of ["StudentID: 009", "Student ID: 009", "NUID: 009", "Student Name: Q", "Name: Q", "Student:Q"]) {
     const json = JSON.stringify(parseAuditText([line]));
     assert.ok(!/009|"Q"|: Q/.test(json), `${line} → ${json}`);
+  }
+});
+
+// Found by the format contract's fuzz: an audit row with no title takes the
+// NEXT line as its title, so a header line a reordered PDF put there was kept
+// verbatim, name and all.
+test("PRIVACY: identity right after an untitled audit row is withheld, not read as its title", () => {
+  for (const id of ["Student:  JANE Q EXAMPLE", "StudentID:  001234567", "Identifies School LogoJane Example", "Identifies School Logo Jane Example"]) {
+    for (const row of ["S228\tPHIL1101\t4.00\tPL\t>W\t", "FL28\tCS 3100\t4.00\tPL\tRP\t"]) {
+      const r = parseAuditText([row, id, "Requirement: NUpath"]);
+      const json = JSON.stringify(r);
+      assert.ok(!/jane|001234567/i.test(json), `${id} after ${row} → ${json}`);
+      assert.equal(r.takes.length, 1, "the row itself is still read");
+      assert.equal(r.takes[0].title, "", "and keeps an empty title");
+    }
   }
 });
 
