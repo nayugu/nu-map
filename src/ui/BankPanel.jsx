@@ -20,7 +20,7 @@ import { ICourseCatalog } from "../ports/ICourseCatalog.js";
 import { useRelevance }   from "../context/RelevanceContext.jsx";
 import { useLanguage }    from "../context/LanguageContext.jsx";
 import { useTranslatedText, scaleLatinRuns } from "../context/TranslationContext.jsx";
-import { compareBankHits } from "../core/bankRank.js";
+import { compareBankHits, bankHitScore } from "../core/bankRank.js";
 import CourseCard  from "./CourseCard.jsx";
 import SubjectTip  from "./SubjectTip.jsx";
 import GradPanel   from "./GradPanel.jsx";
@@ -398,20 +398,11 @@ export default function BankPanel() {
 
     if (tokens.length) {
       const withScore = [];
+      // Matching and scoring live in core/bankRank.js (bankHitScore), where
+      // "cs3000" finding CS 3000 is testable without a browser.
       list.forEach(c => {
-        const subj    = c.subject.toLowerCase();
-        const num     = c.number.toLowerCase();
-        const codeHay = `${subj} ${num}`;
-        const fullHay = unhyphen(`${codeHay} ${c.title.toLowerCase()}`);
-        if (!tokens.every(tok => fullHay.includes(unhyphen(tok)))) return;
-        const score = tokens.reduce((s, tok) => {
-          if (subj === tok)             return s + 8;
-          if (subj.startsWith(tok))    return s + 6;
-          if (codeHay.startsWith(tok)) return s + 4;
-          if (codeHay.includes(tok))   return s + 2;
-          return s + 1;
-        }, 0);
-        withScore.push({ c, score });
+        const score = bankHitScore(c, tokens);
+        if (score !== null) withScore.push({ c, score });
       });
       // Relevance, then retirement, then the caller's A-Z / SH ordering.
       // The rungs and the measurements behind them live in core/bankRank.js —

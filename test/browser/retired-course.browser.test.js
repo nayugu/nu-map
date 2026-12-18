@@ -638,6 +638,31 @@ describe("a retired course ranks below its live twin without disappearing", () =
       `searching the retired course's own code "${m[1]} ${m[2]}" put ${order[0]} first. `
       + "The retired rung must sit below score, not above it.");
   });
+
+  test("a code typed WITHOUT the space finds the course, live or retired", async () => {
+    // The unit suite proves bankHitScore; this proves the bank calls it.
+    assert.equal(launchError, null, "chromium unavailable");
+    assert.ok(pair, "unrun — see above");
+
+    const ctx = await browser.newContext({ viewport: { width: 1500, height: 1000 } });
+    const page = await ctx.newPage();
+    await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load", timeout: 60_000 });
+    await page.waitForTimeout(3500);
+    const first = async (q) => {
+      await page.fill("input[placeholder*='search']", q);
+      await page.waitForTimeout(1200);
+      return page.$$eval("[data-bank-id]", els => els.map(e => e.getAttribute("data-bank-id")));
+    };
+    const live = await first("CS3000");
+    const spaced = await first("CS 3000");
+    const retired = await first(pair.rCode.toLowerCase());
+    await page.close();
+    await ctx.close();
+
+    assert.equal(live[0], "CS3000", `"CS3000" put ${live[0]} first`);
+    assert.equal(spaced[0], "CS3000", "the spaced spelling still works");
+    assert.equal(retired[0], pair.rCode, `"${pair.rCode.toLowerCase()}" put ${retired[0]} first`);
+  });
 });
 
 /** The `title` of the retired badge on a freshly opened plan holding `id`. */

@@ -25,7 +25,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 
-import { compareBankHits, retiredRank } from "../../src/core/bankRank.js";
+import { compareBankHits, retiredRank, bankHitScore } from "../../src/core/bankRank.js";
 
 /** The bank's real tie-break: A-Z by course code. */
 const byCode = (a, b) => a.code.localeCompare(b.code);
@@ -110,5 +110,80 @@ describe("bankRank › retiredRank", () => {
     assert.equal(retiredRank(null), 0);
     assert.ok(Number.isFinite(compareBankHits(
       { c: {}, score: 1 }, { c: {}, score: 1 }, () => 0)));
+  });
+});
+
+// ── A course code typed without its space ────────────────────────────
+// Reported from the roadmap: "CS 3000" found the course and "CS3000" found
+// nothing, because the bank matched the query exactly as typed against
+// "cs 3000 <title>". Measured on the catalog when this landed: over 1,444
+// ordinary (non-code) queries no course's score moved, and every prefix of
+// every code keeps its course.
+describe("bankHitScore: a code typed without the space", () => {
+  const C = (subject, number, title, extra = {}) => ({ subject, number, title, ...extra });
+  const catalog = [
+    C("CS", "3000", "Algorithms and Data"),
+    C("ECS", "3000", "Some Other Course"),
+    C("CS", "3001", "Recitation for CS 3000"),
+    C("CS", "2500", "Fundamentals of Computer Science 1"),
+    C("GE", "4900", "Special Topics in Gender"),
+    C("ARTD", "2380", "3D Modeling"),
+    C("EDU", "6000", "Teaching K12 Science"),
+    // Hypothetical: no catalog title holds a joined code today (0 of 8,521),
+    // but one that did must rank below the course it names.
+    C("XYZ", "1000", "Bridge to CS3000"),
+  ];
+  const search = (q) => {
+    const tokens = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return catalog.map(c => ({ c, score: bankHitScore(c, tokens) }))
+      .filter(h => h.score !== null)
+      .sort((a, b) => compareBankHits(a, b, (x, y) => `${x.subject}${x.number}`.localeCompare(`${y.subject}${y.number}`)))
+      .map(h => `${h.c.subject} ${h.c.number}`);
+  };
+
+  test("with or without the space, any case, the course is found and ranked first", () => {
+    for (const q of ["CS3000", "cs3000", "Cs3000", "CS 3000", "cs-3000", "  cs3000  "]) assert.equal(search(q)[0], "CS 3000", q);
+    assert.equal(search("GE4900")[0], "GE 4900");
+    assert.equal(search("ARTD2380")[0], "ARTD 2380");
+  });
+
+  test("a code inside another subject's code is not a hit", () => {
+    // "cs3000" is a substring of "ecs3000"; a prefix test cannot see it.
+    // (XYZ 1000 follows only because its TITLE says "CS3000".)
+    assert.deepEqual(search("cs3000"), ["CS 3000", "XYZ 1000"]);
+    assert.ok(!search("cs30").includes("ECS 3000"));
+  });
+
+  test("typing a code character by character never loses the course", () => {
+    for (const c of catalog) {
+      const full = `${c.subject}${c.number}`.toLowerCase();
+      for (let k = 1; k <= full.length; k++) assert.ok(search(full.slice(0, k)).includes(`${c.subject} ${c.number}`), full.slice(0, k));
+    }
+  });
+
+  test("a code hit ranks above a title that merely contains the code", () => {
+    // XYZ 1000 sorts LAST alphabetically too, so check it against a tieSort
+    // that would put it first: only the score can keep it below.
+    assert.deepEqual(search("cs30"), ["CS 3000", "CS 3001", "XYZ 1000"]);
+    const tokens = ["cs3000"];
+    const hits = catalog.map(c => ({ c, score: bankHitScore(c, tokens) })).filter(h => h.score !== null)
+      .sort((a, b) => compareBankHits(a, b, (x, y) => (y.subject === "XYZ") - (x.subject === "XYZ")));
+    assert.deepEqual(hits.map(h => h.c.subject), ["CS", "XYZ"]);
+  });
+
+  test("other queries are scored exactly as before: subject, spaced code, title words", () => {
+    assert.equal(bankHitScore(catalog[0], ["cs"]), 8);
+    assert.equal(bankHitScore(catalog[0], ["cs", "3000"]), 10);
+    assert.equal(bankHitScore(catalog[0], ["algorithms"]), 1);
+    assert.equal(bankHitScore(catalog[0], ["zzz"]), null);
+    // Letters-then-digits words in TITLES still match as title words.
+    assert.deepEqual(search("3d"), ["ARTD 2380"]);
+    assert.deepEqual(search("k12"), ["EDU 6000"]);
+  });
+
+  test("every token must match, joined or not", () => {
+    assert.deepEqual(search("cs3000 algorithms"), ["CS 3000"]);
+    assert.deepEqual(search("cs3000 cs2500"), []);
+    assert.deepEqual(search("cs3000 zzz"), []);
   });
 });

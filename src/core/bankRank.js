@@ -49,6 +49,56 @@
  * was scraped for.
  */
 
+const unhyphen = (s) => String(s).replace(/[-–—]/g, "");
+
+/**
+ * A token typed as a course code with NO space: letters then digits
+ * ("cs3000", "ge49", "cs-30" once unhyphened). Every catalog code is a 2-4
+ * letter subject and a 4-digit number, so the compact form is unambiguous.
+ */
+const JOINED_CODE = /^[a-z]+\d+$/;
+
+/**
+ * Match one course against the query's tokens and score it, or `null` when
+ * some token does not match. Every token must match.
+ *
+ * A token matches the course's code and title, as typed. A token shaped like
+ * a code typed without its space also matches the course whose COMPACT code
+ * ("cs3000") starts with it. That is a PREFIX test, never a substring one, so
+ * "cs3000" cannot find ECS 3000, and every prefix of a code keeps the course
+ * ("c", "cs", "cs3" … "cs3000"), so typing never makes it vanish and return.
+ * Such a hit outranks every other rung. There is no separate rung for an
+ * EXACT code: every number has four digits, so a whole code is a prefix of
+ * one compact code only and never competes with a partial one (the mutation
+ * probe proved an "exact first" rung unobservable). Tokens of any other
+ * shape match and score exactly as before, so a title query ("3d", "k12")
+ * is untouched.
+ *
+ * @param {{subject: string, number: string|number, title?: string}} course
+ * @param {string[]} tokens  the lowercased query, split on whitespace
+ * @returns {number|null}
+ */
+export function bankHitScore(course, tokens) {
+  const subj = String(course.subject).toLowerCase();
+  const num = String(course.number).toLowerCase();
+  const codeHay = `${subj} ${num}`;
+  const compact = subj + num;
+  const fullHay = unhyphen(`${codeHay} ${String(course.title ?? "").toLowerCase()}`);
+  let score = 0;
+  for (const tok of tokens) {
+    const flat = unhyphen(tok);
+    const joined = JOINED_CODE.test(flat) && compact.startsWith(flat);
+    if (!joined && !fullHay.includes(flat)) return null;
+    if (joined)                        score += 10;
+    else if (subj === tok)             score += 8;
+    else if (subj.startsWith(tok))     score += 6;
+    else if (codeHay.startsWith(tok))  score += 4;
+    else if (codeHay.includes(tok))    score += 2;
+    else                               score += 1;
+  }
+  return score;
+}
+
 /** 0 for a live course, 1 for a retired one — so ascending order sinks it. */
 export const retiredRank = (course) => (course?.retired ? 1 : 0);
 

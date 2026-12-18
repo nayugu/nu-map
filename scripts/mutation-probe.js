@@ -432,6 +432,28 @@ const MUTANTS = [
     to:   "    .filter(e => e.pp)\n    .map(e => ({ year: e.pp.year, path: e.p }))",
     run: [COHORT_TEST] },
 
+  // ── A course code typed without its space ("CS3000") ─────────────────
+  { name: "bank-search: a code typed without the space finds nothing",
+    file: BANKRANK,
+    from: "    const joined = JOINED_CODE.test(flat) && compact.startsWith(flat);",
+    to:   "    const joined = false;",
+    run: [BANKRANK_TEST] },
+  { name: "bank-search: a joined code matches INSIDE another code (cs3000 finds ECS 3000)",
+    file: BANKRANK,
+    from: "    const joined = JOINED_CODE.test(flat) && compact.startsWith(flat);",
+    to:   "    const joined = JOINED_CODE.test(flat) && compact.includes(flat);",
+    run: [BANKRANK_TEST] },
+  { name: "bank-search: a joined code ranks no higher than a title-only hit",
+    file: BANKRANK,
+    from: "    if (joined)                        score += 10;",
+    to:   "    if (joined)                        score += 1;",
+    run: [BANKRANK_TEST] },
+  { name: "bank-search: a joined title word (3d, k12) stops matching titles",
+    file: BANKRANK,
+    from: "    if (!joined && !fullHay.includes(flat)) return null;",
+    to:   "    if (!joined && (JOINED_CODE.test(flat) || !fullHay.includes(flat))) return null;",
+    run: [BANKRANK_TEST] },
+
   // ── A retired course ranks below its live twin, and stays findable ──
   // The rung-order mutants run the fast UNIT suite; only the two that are
   // genuinely about rendering pay for a browser rebuild. That split is not
