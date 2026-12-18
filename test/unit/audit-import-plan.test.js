@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { parseAuditText } from "../../src/core/auditImport/auditParse.js";
 import { buildPlanFromAudit, matchProgram, splitProgramTitle, isGraduateDegree } from "../../src/core/auditImport/auditToPlan.js";
 import calendar from "../../src/adapters/northeastern/calendar.js";
-import { buildCohortSemesters } from "../../src/core/semGrid.js";
+import { buildCohortSemesters, cohortOrd } from "../../src/core/semGrid.js";
 import { SAMPLE_PLAN_LINES } from "../helpers/syntheticPdf.js";
 
 const C = (id, title, sh = 4, extra = {}) => {
@@ -169,6 +169,22 @@ test("GRADUATION: the last occupied term; a Summer A finish ends the plan in the
   assert.deepEqual([r.data.gradSem, r.data.gradYear], ["fall", 2027]);
 });
 
+test("GRADUATION: everything in the entry term is no graduation at all, so the plan takes the default length", () => {
+  // Every course lands in Fall 2026, which is also the entry. "Graduate in the
+  // term you enter" is a cohort the New Plan form refuses, greying out every
+  // graduation button with nothing selectable: the bug this pins.
+  const one = build(plan(["Program: BS Computer Science and Mathematics (Boston)",
+    "Fall 2026 (4.0 Hours)", "CS 2800 (4.0 Hours) Logic"]));
+  assert.deepEqual([one.data.entSem, one.data.entYear], ["fall", 2026]);
+  assert.deepEqual([one.data.gradSem, one.data.gradYear], ["spring", 2031], "undergraduate: the New Plan default, 5 years");
+  assert.equal(one.data.placements.CS2800, "fall2026");
+  const grad = buildPlanFromAudit(parseAuditText(plan(["Program: MS Computer Science (Boston)",
+    "Fall 2026 (4.0 Hours)", "CS 5180 (4.0 Hours) RL"])), { courseMap, calendar, programs: [...PROGRAMS,
+    { name: "Computer Science, MS (Boston)", path: "g/2026/cs-ms", kind: "major", studentType: "graduate" }] });
+  assert.equal(grad.studentType, "graduate");
+  assert.deepEqual([grad.data.gradSem, grad.data.gradYear], ["spring", 2028], "graduate: 2 years");
+});
+
 test("PROGRAMS: uAchieve's degree-first title finds ours; the degree only narrows", () => {
   assert.deepEqual(matchProgram("BS Computer Science and Mathematics (Boston)", PROGRAMS).map(p => p.path), ["u/2026/csm"]);
   assert.deepEqual(matchProgram("BS Computer Science (Boston)", PROGRAMS).map(p => p.path), ["u/2026/cs-bos"]);
@@ -264,6 +280,9 @@ test("PROPERTY: over random plans, every printed code is placed or listed — no
       assert.ok(!(isCoop && placed.has(id)), `trial ${trial}: co-op ${id} was placed`);
     }
     assert.deepEqual(r.data.specialTermPl, {});
+    // The cohort must be one New Plan accepts, or the form opens with nothing selectable.
+    assert.ok(cohortOrd(r.data.gradSem, r.data.gradYear, calendar) > cohortOrd(r.data.entSem, r.data.entYear, calendar),
+      `trial ${trial}: graduation ${r.data.gradSem} ${r.data.gradYear} is not after entry ${r.data.entSem} ${r.data.entYear}`);
     const window = new Set(buildCohortSemesters(r.data.entSem, r.data.entYear, r.data.gradSem, r.data.gradYear, calendar).map(s => s.id));
     for (const [pid, semId] of Object.entries(r.data.placements)) {
       assert.ok(window.has(semId), `trial ${trial}: ${pid} at ${semId} outside the plan`);

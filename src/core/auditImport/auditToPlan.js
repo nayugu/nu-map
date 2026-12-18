@@ -23,8 +23,11 @@
 import { courseIdOf, gradeKind } from "./auditParse.js";
 import { GRADE_SYMBOLS } from "../gradeSystem.js";
 import { buildCohortSemesters, cohortTermChoices } from "../semGrid.js";
+import { NUM_YEARS } from "../constants.js";
 
 const INCOMING = "incoming";
+// A graduate plan's default length, as in New Plan and first-run setup.
+const GRAD_YEARS = 2;
 
 /**
  * @param {import('./auditParse.js').AuditRecord} record
@@ -192,7 +195,23 @@ export function buildPlanFromAudit(record, {
     skip(p.line, place(id, placeable(p.season), p.year) ?? "duplicate");
   }
 
-  // ── 4. Graduation: the last term anything occupies ───────────────────
+  // ── 4. Programs: whatever the audit names ─────────────────────────────
+  // Before graduation, which needs to know graduate from undergraduate.
+  const minorsRaw = [
+    ...(record.header.minors ?? []),
+    ...(record.requirements ?? []).filter(r => r.kind === "minor").map(r => r.title),
+  ];
+  const matchOne = (raw, kind) => ({ raw, kind, match: matchProgram(raw, programs.filter(p => p.kind === kind))[0] ?? null });
+  const majors = (record.header.programs ?? []).slice(0, 2).map(r => matchOne(r, "major"));
+  const minors = [...new Set(minorsRaw.map(r => r.toLowerCase()))].slice(0, 2)
+    .map(lower => matchOne(minorsRaw.find(r => r.toLowerCase() === lower), "minor"));
+
+  // A matched program knows which list it came from. Without a match, the
+  // degree printed in the title still says graduate or not.
+  const studentType = majors[0]?.match?.studentType
+    ?? (majors.some(m => isGraduateDegree(splitProgramTitle(m.raw).degree)) ? "graduate" : "undergrad");
+
+  // ── 5. Graduation: the last term anything occupies ───────────────────
   const semOrd = (semId) => {
     for (const t of types) {
       const p = t.idPrefix ?? t.id;
@@ -207,8 +226,13 @@ export function buildPlanFromAudit(record, {
   }
   let grad;
   if (gradOpt?.sem && gradOpt?.year) grad = { sem: gradOpt.sem, year: gradOpt.year };
-  else if (!last) grad = { sem: entry.sem, year: entry.year + 4 };
-  else if (choices.graduation.includes(last.season)) grad = { sem: last.season, year: last.year };
+  // Nothing planned past the entry term says nothing about when the student
+  // finishes, and graduating in the term you enter is a cohort the New Plan
+  // form refuses: every graduation button greys out, the selected one too. So
+  // take the same default a plan made by hand gets.
+  else if (!last || ord(last.season, last.year) <= entryOrd) {
+    grad = { sem: "spring", year: entry.year + (studentType === "graduate" ? GRAD_YEARS : NUM_YEARS) };
+  } else if (choices.graduation.includes(last.season)) grad = { sem: last.season, year: last.year };
   else {
     // A plan ends with a WHOLE summer: a last course in Summer A still ends
     // the plan in the summer's last session.
@@ -218,20 +242,6 @@ export function buildPlanFromAudit(record, {
   const window = new Set(buildCohortSemesters(entry.sem, entry.year, grad.sem, grad.year, calendar).map(s => s.id));
   for (const [pid, semId] of Object.entries(placements)) if (!window.has(semId)) placements[pid] = INCOMING;
 
-  // ── 5. Programs: whatever the audit names ─────────────────────────────
-  const minorsRaw = [
-    ...(record.header.minors ?? []),
-    ...(record.requirements ?? []).filter(r => r.kind === "minor").map(r => r.title),
-  ];
-  const matchOne = (raw, kind) => ({ raw, kind, match: matchProgram(raw, programs.filter(p => p.kind === kind))[0] ?? null });
-  const majors = (record.header.programs ?? []).slice(0, 2).map(r => matchOne(r, "major"));
-  const minors = [...new Set(minorsRaw.map(r => r.toLowerCase()))].slice(0, 2)
-    .map(lower => matchOne(minorsRaw.find(r => r.toLowerCase() === lower), "minor"));
-
-  // A matched program knows which list it came from. Without a match, the
-  // degree printed in the title still says graduate or not.
-  const studentType = majors[0]?.match?.studentType
-    ?? (majors.some(m => isGraduateDegree(splitProgramTitle(m.raw).degree)) ? "graduate" : "undergrad");
   const data = {
     version: 1,
     entSem: entry.sem, entYear: entry.year, gradSem: grad.sem, gradYear: grad.year,
