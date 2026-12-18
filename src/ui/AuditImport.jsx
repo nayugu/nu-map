@@ -96,10 +96,16 @@ export function AuditImportSummary({ result, showPrograms = false, onRemove = nu
   const [copied, setCopied] = useState(false);
   if (!result) return null;
   const { courses, unknownCodes, alreadyCompleted, unread, programs } = result.report;
-  const missing = [...unknownCodes, ...unread];
+  // Each with WHY, in the read view's own words, because the fix differs: a
+  // code we do not know (a typo, or a course older than our catalog) versus a
+  // line we could not read at all.
+  const missing = [
+    ...unknownCodes.map(text => ({ text, why: "auditImport.to.unknown" })),
+    ...unread.map(text => ({ text, why: "auditImport.to.unread" })),
+  ];
   const matched = programs.filter(p => p.match).map(p => p.match.name);
   const copy = () => {
-    navigator.clipboard?.writeText(missing.join("\n"))
+    navigator.clipboard?.writeText(missing.map(m => m.text).join("\n"))
       .then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })
       .catch(() => {});
   };
@@ -110,10 +116,10 @@ export function AuditImportSummary({ result, showPrograms = false, onRemove = nu
     }}>
       <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
         <span style={{ flex: 1, fontWeight: 600, color: "var(--text-1)" }}>
-          {t("auditImport.courses", { n: courses })}
+          {t(courses === 1 ? "auditImport.courses.one" : "auditImport.courses", { n: courses })}
         </span>
         {onRemove && (
-          <button onClick={onRemove} style={linkBtn(size)}>{t("auditImport.remove")}</button>
+          <button onClick={onRemove} style={{ ...linkBtn(size), whiteSpace: "nowrap" }}>{t("auditImport.remove")}</button>
         )}
       </div>
       {showPrograms && matched.length > 0 && (
@@ -123,10 +129,16 @@ export function AuditImportSummary({ result, showPrograms = false, onRemove = nu
       )}
       {missing.length > 0 && (
         <div style={{ marginTop: 5 }}>
+          {/* A short headline that fits on one line beside Copy list, and the
+              instruction underneath it: as one sentence it wrapped around the
+              button. */}
           <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
-            <span style={{ flex: 1, color: "var(--warn-text, #b45309)" }}>{t("auditImport.unknown", { n: missing.length })}</span>
-            <button onClick={copy} title={t("auditImport.copyTip")} style={linkBtn(size)}>{t(copied ? "auditImport.copied" : "auditImport.copy")}</button>
+            <span style={{ flex: 1, fontWeight: 600, color: "var(--warn-text, #b45309)" }}>
+              {t(missing.length === 1 ? "auditImport.unknown.one" : "auditImport.unknown", { n: missing.length })}
+            </span>
+            <button onClick={copy} title={t("auditImport.copyTip")} style={{ ...linkBtn(size), whiteSpace: "nowrap" }}>{t(copied ? "auditImport.copied" : "auditImport.copy")}</button>
           </div>
+          <div style={{ color: "var(--text-3)" }}>{t("auditImport.unknownHint")}</div>
           {/* One per line, and capped at about six lines: the panel this sits in
               is narrow, and a long list must scroll inside it rather than push
               the Create button off the screen. */}
@@ -135,7 +147,12 @@ export function AuditImportSummary({ result, showPrograms = false, onRemove = nu
             wordBreak: "break-word", maxHeight: "9em", overflowY: "auto", overscrollBehavior: "contain",
             padding: "3px 6px", borderRadius: 5, border: "1px solid var(--border-2)", background: "var(--bg-surface)",
           }}>
-            {missing.map((m, i) => <div key={i} role="listitem">{m}</div>)}
+            {missing.map((m, i) => (
+              <div key={i} role="listitem" style={{ display: "flex", gap: 10, alignItems: "baseline" }}>
+                <span style={{ flex: 1, minWidth: 0 }}>{m.text}</span>
+                <span style={{ flexShrink: 0, fontFamily: "'Inter', system-ui, sans-serif", fontSize: "0.85em", color: "var(--text-4)" }}>{t(m.why)}</span>
+              </div>
+            ))}
           </div>
         </div>
       )}
