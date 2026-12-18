@@ -1050,6 +1050,31 @@ const { locale, setLocale, locales, t } = useLanguage();
   // this side owes it is the offset the current geometry was measured at.
   const linesScrollRef = useRef(0);
 
+  // ── …but a LAYOUT change does move cards relative to each other ──
+  // Resizing the window, dragging the course bank's edge, toggling the scratch
+  // pad or the wide catalog all reflow the term rows, and none of them is a
+  // dependency of the lines effect — so every line stayed where it had been
+  // measured, pointing at where its cards USED to be. All of those change the
+  // timeline's own box, so one observer on it covers them, coalesced to one
+  // re-measure per frame. Retried until the element exists, for the same
+  // reason RelationLines retries its scroll listener.
+  const [layoutTick, setLayoutTick] = useState(0);
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    let ro = null, frame = 0, attachRaf = 0;
+    const attach = () => {
+      const el = timelineRef.current;
+      if (!el) { attachRaf = requestAnimationFrame(attach); return; }
+      ro = new ResizeObserver(() => {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => setLayoutTick(t => t + 1));
+      });
+      ro.observe(el);
+    };
+    attach();
+    return () => { cancelAnimationFrame(attachRaf); cancelAnimationFrame(frame); ro?.disconnect(); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // effectivePlacements: real placements + virtual entries for substitution targets.
   // When CS3500 → CS4400 substitution exists and CS3500 is placed in fall2024,
   // CS4400 is added as if placed in fall2024. Credits use only real `placements`.
@@ -1319,10 +1344,21 @@ const { locale, setLocale, locales, t } = useLanguage();
       // the overlay by whatever the timeline has scrolled since, so the lines
       // stay glued to their cards without another measure pass.
       linesScrollRef.current = timelineRef.current?.scrollTop ?? 0;
-      setLines(newLines);
+      // ── A course never points at itself ──────────────────────────
+      // Two rules above can name the same course at both ends. A substitution
+      // whose substituting course itself REQUIRES the course it stands in for
+      // (CS 3100 recorded as CS 2510, which CS 3100 lists as a prerequisite)
+      // inherits the edge CS 2510 → CS 3100 as CS 3100 → CS 3100, always in
+      // the "same term" and so always typed wrong-order. And six SPNS courses
+      // list themselves as their own prerequisite in the catalog. Either way
+      // fp === tp, and the bezier's 60 px pull turns a zero-length path into a
+      // short red dashed stroke with an arrowhead inside the card — an error
+      // mark that names no second course and cannot be resolved. Compared by
+      // base id so a retake pointing at its own original is caught too.
+      setLines(newLines.filter(l => baseId(l.from) !== baseId(l.to)));
     });
     return () => cancelAnimationFrame(raf);
-  }, [selectedId, connectionEdges, showViolLines, placements, cardSemOf, effectivePlacements, substitutions, specialTermPl, allEdges, SEM_INDEX, pvPlacedOut, takesOf, grades, prereqConditions]);
+  }, [selectedId, connectionEdges, showViolLines, placements, cardSemOf, effectivePlacements, substitutions, specialTermPl, allEdges, SEM_INDEX, pvPlacedOut, takesOf, grades, prereqConditions, layoutTick]);
 
   // ── MCP action applier ───────────────────────────────────────────
   // Applies a batch of IPlannerAction actions dispatched by Claude via APPLY events.

@@ -1182,9 +1182,15 @@ export default function Header() {
       {/* Tagged so a reveal-scroll can measure the strip of the timeline this
           covers (ui/smoothScroll.js) — it grows a row on narrow windows, so
           the height has to be read rather than assumed. */}
+      {/* zIndex ABOVE RelationLines (40), below InfoPanel (50). Sticky makes
+          this bar a stacking context, so every menu that opens from it — the
+          Settings panel included — is capped at the bar's own z however high
+          its own zIndex reads. At 30 the error lines, a fixed SVG at 40, were
+          drawn across the Settings panel and over this bar whenever a card
+          scrolled up beneath it. */}
       <div data-timeline-header="" style={{
         display: "flex", flexDirection: "column", gap: 6, marginBottom: 10,
-        position: "sticky", top: 0, zIndex: 30, background: "var(--bg-app)",
+        position: "sticky", top: 0, zIndex: 45, background: "var(--bg-app)",
         paddingTop: 10, paddingBottom: 8, borderBottom: "1px solid var(--border-1)",
       }}>
         {/* Row 0: scheduled maintenance, when there is any. Renders nothing at
