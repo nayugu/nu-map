@@ -83,7 +83,11 @@ const PREREQ_TEST   = "cd test/unit      && node --test prereq-parse.test.js";
 const AUDIT_PDF     = "src/core/auditImport/pdfText.js";
 const AUDIT_PARSE   = "src/core/auditImport/auditParse.js";
 const AUDIT_PLAN    = "src/core/auditImport/auditToPlan.js";
+const AUDIT_FORMATS = "src/core/auditImport/formats.js";
 const AUDIT_TESTS   = "cd test/unit      && node --test audit-import-pdf.test.js audit-import-parse.test.js audit-import-plan.test.js audit-import-readview.test.js";
+// The format contract holds every registered parser to the privacy and
+// nothing-vanishes guarantees; a mutant there must be caught by IT.
+const AUDIT_CONTRACT = "cd test/contract  && node --test audit-format.test.js";
 // A BROWSER command, because the ranking it guards is a React useMemo and
 // nothing in Node evaluates a component body. Slow (it rebuilds), so these
 // mutants are worth running with --only rather than in every sweep.
@@ -1078,6 +1082,36 @@ const MUTANTS = [
     from: "    if (t) runs.push({ x: m[4], y: m[5], xEnd: e[4],",
     to:   "    if (t) runs.push({ x: m[4], y: m[5],",
     run: [AUDIT_TESTS] },
+  { name: "audit-import: identity after an untitled audit row is read as its title",
+    file: AUDIT_PARSE,
+    from: "    if (IDENTITY_CHROME.test(text)) { lastTake = null; skipTitle = false; unread(lineNo, text, false); continue; }",
+    to:   "",
+    run: [AUDIT_TESTS, AUDIT_CONTRACT] },
+  { name: "audit-import: retakes are numbered in the order the PDF prints terms",
+    file: AUDIT_PLAN,
+    from: "  planned.sort((a, b) => when(a.season, a.year) - when(b.season, b.year));",
+    to:   "",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: a course planned again after it was passed is placed twice",
+    file: AUDIT_PLAN,
+    from: "    if (earned.has(id) && !placedIn.has(",
+    to:   "    if (false && !placedIn.has(",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: an MS on the audit matches the only BS of that name",
+    file: AUDIT_PLAN,
+    from: "  if (wantLevel) {",
+    to:   "  if (false) {",
+    run: [AUDIT_TESTS] },
+  { name: "audit-import: a format that throws breaks the import instead of being skipped",
+    file: AUDIT_FORMATS,
+    from: "    try { record = format.parse(lines); } catch { continue; }",
+    to:   "    record = format.parse(lines);",
+    run: [AUDIT_CONTRACT] },
+  { name: "audit-import: the format finding FEWER courses wins",
+    file: AUDIT_FORMATS,
+    from: "courses > best.courses)) best =",
+    to:   "courses < best.courses)) best =",
+    run: [AUDIT_CONTRACT] },
 ];
 
 const argv = process.argv.slice(2);
